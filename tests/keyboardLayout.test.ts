@@ -26,8 +26,8 @@ describe('stripStart', () => {
   const keys = keyboardLayout(36, 96);
   it('returns 0 with no marks', () => expect(stripStart(keys, [], 14)).toBe(0));
   it('centers on the span of both hands', () => {
-    const s = stripStart(keys, [48, 72], 14); // whites 7 .. 14 -> span fits
-    const xs = [48, 72].map((m) => keys.find((k) => k.midi === m)!.x);
+    const s = stripStart(keys, [48, 64], 14); // 9 whites apart -> fits
+    const xs = [48, 64].map((m) => keys.find((k) => k.midi === m)!.x);
     expect(s).toBeLessThanOrEqual(xs[0]);
     expect(s + 14).toBeGreaterThanOrEqual(xs[1] + 1);
   });
