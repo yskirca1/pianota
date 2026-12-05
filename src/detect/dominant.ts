@@ -4,7 +4,8 @@ import { freqToMidi } from '../core/notes';
 export type DominantPitch = { midi: number; cents: number; clarity: number };
 
 const WINDOW = 4096;
-const MIN_RMS = 0.01;
+/** Below this the frame is treated as silence. High notes reach a phone mic weakly (C7 ≈ 0.007). */
+const MIN_RMS = 0.002;
 const MIN_HZ = 27;
 const MAX_HZ = 4200;
 

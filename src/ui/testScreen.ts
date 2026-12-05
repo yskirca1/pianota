@@ -37,6 +37,9 @@ export function runTest(
     presentFrames: 3,
     absentFrames: 4,
     wrongFrames: 12,
+    // A note must rise 12 dB above its own quiet level: steady hum/fan noise sitting
+    // on a note no longer counts as a press.
+    onsetRiseDb: 12,
   });
   const onsets = new OnsetTracker();
   const latencies: number[] = [];

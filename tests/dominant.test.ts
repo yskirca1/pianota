@@ -17,3 +17,10 @@ test('white noise has low clarity or null', () => {
   const p = dominantPitch(synthTone([], { noiseDb: 0 }), 48000);
   expect(p === null || p.clarity < 0.9).toBe(true);
 });
+
+test('a quiet high note (C7 at rms ≈ 0.007, as through a phone mic) is still heard', () => {
+  const s = synthTone([96]).map((x) => x * 0.02);
+  const p = dominantPitch(s, 48000)!;
+  expect(p).not.toBeNull();
+  expect(p.midi).toBe(96);
+});

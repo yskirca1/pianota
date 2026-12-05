@@ -176,3 +176,47 @@ describe('NoteJudge', () => {
     expect(wrongs(j, 30)).toBe(true); // not a sub-harmonic → wrong
   });
 });
+
+describe('onset requirement (onsetRiseDb)', () => {
+  const pf = (t: number, midi: number, scoreDb: number, present = true, octaveMatch = false, rms = 0.01) => ({
+    timeMs: t,
+    rms,
+    presence: [{ midi, present, octaveMatch, scoreDb }],
+    dominant: null,
+  });
+
+  test('a steady sound sitting on the target never counts', () => {
+    const j = new NoteJudge({ onsetRiseDb: 12 });
+    j.setTarget([60], []);
+    for (let i = 0; i < 40; i++) expect(j.push(pf(i * 25, 60, 30)).verdict).toBe('waiting');
+  });
+
+  test('the target rising 12 dB above its quiet level counts', () => {
+    const j = new NoteJudge({ onsetRiseDb: 12 });
+    j.setTarget([60], []);
+    for (let i = 0; i < 4; i++) j.push(pf(i * 25, 60, 18));
+    expect(j.push(pf(100, 60, 35)).verdict).toBe('waiting');
+    expect(j.push(pf(125, 60, 35)).verdict).toBe('waiting');
+    expect(j.push(pf(150, 60, 35)).verdict).toBe('correct');
+  });
+
+  test('a rise smaller than 12 dB does not count', () => {
+    const j = new NoteJudge({ onsetRiseDb: 12 });
+    j.setTarget([60], []);
+    for (let i = 0; i < 4; i++) j.push(pf(i * 25, 60, 20));
+    for (let i = 4; i < 20; i++) expect(j.push(pf(i * 25, 60, 30)).verdict).toBe('waiting');
+  });
+
+  test('an octave match counts only after the input level jumps', () => {
+    const steady = new NoteJudge({ onsetRiseDb: 12 });
+    steady.setTarget([60], []);
+    for (let i = 0; i < 20; i++) expect(steady.push(pf(i * 25, 60, 0, false, true, 0.01)).verdict).toBe('waiting');
+
+    const j = new NoteJudge({ onsetRiseDb: 12 });
+    j.setTarget([60], []);
+    j.push(pf(0, 60, 0, false, false, 0.003));
+    let v = 'waiting';
+    for (let i = 1; i <= 3; i++) v = j.push(pf(i * 25, 60, 0, false, true, 0.03)).verdict;
+    expect(v).toBe('correct');
+  });
+});

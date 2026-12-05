@@ -18,7 +18,16 @@ type Opts = {
   wrongFrames: number;
   chordWindowMs: number;
   wrongClarity: number;
+  /**
+   * Onset requirement (0 = off). A target counts as heard only after its own score
+   * rises this many dB above the quietest score it had since setTarget. Steady room
+   * sounds (mains hum, fans) sit on a note without rising, so they never count.
+   * An octave match needs the input level to have jumped (×ONSET_RMS_RATIO) instead.
+   */
+  onsetRiseDb: number;
 };
+
+const ONSET_RMS_RATIO = 2;
 
 type TargetState = {
   midi: number;
@@ -27,6 +36,7 @@ type TargetState = {
   presentRun: number;
   hit: boolean;
   viaOctave: boolean;
+  baseDb: number; // quietest score since setTarget (onset baseline)
 };
 
 const octaveEquivalent = (a: number, b: number) => (((a - b) % 12) + 12) % 12 === 0;
@@ -48,6 +58,8 @@ export class NoteJudge {
   private wrongMidi: number | null = null;
   private wrongRun = 0;
   private wrongFired = false;
+  private minRms = Infinity;
+  private levelJumped = false;
 
   constructor(opts: Partial<Opts> = {}) {
     this.o = {
@@ -56,6 +68,7 @@ export class NoteJudge {
       wrongFrames: 6,
       chordWindowMs: 1000,
       wrongClarity: 0.9,
+      onsetRiseDb: 0,
       ...opts,
     };
   }
@@ -71,7 +84,10 @@ export class NoteJudge {
       presentRun: 0,
       hit: false,
       viaOctave: false,
+      baseDb: Infinity,
     }));
+    this.minRms = Infinity;
+    this.levelJumped = false;
     this.firstHitMs = null;
     this.done = false;
     this.doneOctaveOff = false;
@@ -93,10 +109,22 @@ export class NoteJudge {
       }
     }
 
+    const rise = this.o.onsetRiseDb;
+    if (rise > 0) {
+      if (frame.rms >= ONSET_RMS_RATIO * this.minRms) this.levelJumped = true;
+      this.minRms = Math.min(this.minRms, frame.rms);
+    }
+
     for (const t of this.targets) {
       if (t.hit) continue;
       const p = frame.presence.find((x) => x.midi === t.midi);
-      const heard = !!p && (p.present || p.octaveMatch);
+      let heard = !!p && (p.present || p.octaveMatch);
+      if (rise > 0) {
+        const score = p && Number.isFinite(p.scoreDb) ? p.scoreDb : 0;
+        if (heard && p!.present) heard = score >= t.baseDb + rise;
+        else if (heard) heard = this.levelJumped;
+        if (t.presentRun === 0) t.baseDb = Math.min(t.baseDb, score);
+      }
       if (t.needsReattack) {
         t.absentRun = heard ? 0 : t.absentRun + 1;
         if (t.absentRun >= this.o.absentFrames) {
