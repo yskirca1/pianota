@@ -45,6 +45,13 @@ const SIEVE_ABSENT_GAP_DB = 20;
  * own fundamental (only leakage) pass the 15 dB fundamental check.
  */
 const DYNAMIC_RANGE_DB = 60;
+
+/**
+ * Prominence: a note counts only if its peak is within this many dB of the loudest
+ * component in the spectrum. A pressed key is among the loudest sounds; room noise at
+ * the target frequency while another key sounds is far below it. Exported for tuning.
+ */
+export const TUNING = { prominenceDb: 25 };
 const SUBHARMONIC_OFFSETS = [12, 19, 24, 28, 31];
 /** Harmonics of expected notes considered when screening neighbours (R5). */
 const EXPECTED_SERIES_MAX_HARMONIC = 6;
@@ -209,6 +216,7 @@ export function checkExpected(
     if (
       passesSieve(spec, midi, accepted) &&
       score >= MIN_SCORE_DB &&
+      score + floorDb >= maxDb - TUNING.prominenceDb &&
       isLocalPeak(spec, midiToFreq(midi)) &&
       beatsNeighbours(spec, midi, expectedSet)
     ) {
