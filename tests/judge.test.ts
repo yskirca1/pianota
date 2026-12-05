@@ -6,8 +6,8 @@ function frame(
   o: { present?: number[]; octave?: number[]; dom?: [number, number] } = {},
 ): FrameAnalysis {
   const presence = [
-    ...(o.present ?? []).map((midi) => ({ midi, present: true, octaveMatch: false, scoreDb: 20 })),
-    ...(o.octave ?? []).map((midi) => ({ midi, present: false, octaveMatch: true, scoreDb: 20 })),
+    ...(o.present ?? []).map((midi) => ({ midi, present: true, octaveMatch: false, scoreDb: 20, levelDb: -40, octaveLevelDb: -Infinity })),
+    ...(o.octave ?? []).map((midi) => ({ midi, present: false, octaveMatch: true, scoreDb: 20, levelDb: -Infinity, octaveLevelDb: -40 })),
   ];
   return {
     timeMs: t,
@@ -177,46 +177,57 @@ describe('NoteJudge', () => {
   });
 });
 
-describe('onset requirement (onsetRiseDb)', () => {
-  const pf = (t: number, midi: number, scoreDb: number, present = true, octaveMatch = false, rms = 0.01) => ({
+describe("a press must be real (onsetRiseDb + levelRiseDb)", () => {
+  // levelDb: absolute level at the note; octaveLevelDb: louder octave neighbour; rms: overall input.
+  const pf = (t: number, levelDb: number, rms: number, present = true, octaveLevelDb = -80) => ({
     timeMs: t,
     rms,
-    presence: [{ midi, present, octaveMatch, scoreDb }],
+    presence: [{ midi: 60, present, octaveMatch: !present, scoreDb: 20, levelDb, octaveLevelDb }],
     dominant: null,
   });
-
-  test('a steady sound sitting on the target never counts', () => {
-    const j = new NoteJudge({ onsetRiseDb: 12 });
+  const judge = (o = { onsetRiseDb: 12, levelRiseDb: 4 }) => {
+    const j = new NoteJudge(o);
     j.setTarget([60], []);
-    for (let i = 0; i < 40; i++) expect(j.push(pf(i * 25, 60, 30)).verdict).toBe('waiting');
+    return j;
+  };
+
+  test("noise sitting on the target with a steady overall level never counts", () => {
+    const j = judge();
+    const levels = [-50, -75, -48, -30, -70, -45, -49, -73, -28, -51, -46, -74];
+    for (let i = 0; i < 120; i++) expect(j.push(pf(i * 25, levels[i % 12], 0.003 + (i % 3) * 0.0003)).verdict).toBe("waiting");
   });
 
-  test('the target rising 12 dB above its quiet level counts', () => {
-    const j = new NoteJudge({ onsetRiseDb: 12 });
-    j.setTarget([60], []);
-    for (let i = 0; i < 4; i++) j.push(pf(i * 25, 60, 18));
-    expect(j.push(pf(100, 60, 35)).verdict).toBe('waiting');
-    expect(j.push(pf(125, 60, 35)).verdict).toBe('waiting');
-    expect(j.push(pf(150, 60, 35)).verdict).toBe('correct');
+  test("the previous note fading out (level falling) never counts", () => {
+    const j = judge();
+    for (let i = 0; i < 60; i++) expect(j.push(pf(i * 25, -30 + (i % 2) * 20, 0.05 * Math.exp(-i / 10))).verdict).toBe("waiting");
   });
 
-  test('a rise smaller than 12 dB does not count', () => {
-    const j = new NoteJudge({ onsetRiseDb: 12 });
-    j.setTarget([60], []);
-    for (let i = 0; i < 4; i++) j.push(pf(i * 25, 60, 20));
-    for (let i = 4; i < 20; i++) expect(j.push(pf(i * 25, 60, 30)).verdict).toBe('waiting');
+  test("a press: overall level jumps and the note rises 12 dB -> correct", () => {
+    const j = judge();
+    for (let i = 0; i < 8; i++) j.push(pf(i * 25, -55, 0.003));
+    expect(j.push(pf(200, -20, 0.02)).verdict).toBe("waiting");
+    expect(j.push(pf(225, -18, 0.03)).verdict).toBe("waiting");
+    expect(j.push(pf(250, -18, 0.03)).verdict).toBe("correct");
   });
 
-  test('an octave match counts only after the input level jumps', () => {
-    const steady = new NoteJudge({ onsetRiseDb: 12 });
-    steady.setTarget([60], []);
-    for (let i = 0; i < 20; i++) expect(steady.push(pf(i * 25, 60, 0, false, true, 0.01)).verdict).toBe('waiting');
+  test("a level jump alone (someone talks) does not count without the note rising", () => {
+    const j = judge();
+    for (let i = 0; i < 8; i++) j.push(pf(i * 25, -40, 0.003));
+    for (let i = 8; i < 40; i++) expect(j.push(pf(i * 25, -35, 0.03)).verdict).toBe("waiting");
+  });
 
-    const j = new NoteJudge({ onsetRiseDb: 12 });
-    j.setTarget([60], []);
-    j.push(pf(0, 60, 0, false, false, 0.003));
-    let v = 'waiting';
-    for (let i = 1; i <= 3; i++) v = j.push(pf(i * 25, 60, 0, false, true, 0.03)).verdict;
-    expect(v).toBe('correct');
+  test("an octave press counts when the octave note rises with the level jump", () => {
+    const j = judge();
+    for (let i = 0; i < 8; i++) j.push(pf(i * 25, -60, 0.003, false, -60));
+    let v = "waiting";
+    for (let i = 8; i < 11; i++) v = j.push(pf(i * 25, -60, 0.03, false, -18)).verdict;
+    expect(v).toBe("correct");
+  });
+
+  test("with both options off the judge behaves as before (presence only)", () => {
+    const j = judge({ onsetRiseDb: 0, levelRiseDb: 0 });
+    let v = "waiting";
+    for (let i = 0; i < 3; i++) v = j.push(pf(i * 25, -50, 0.003)).verdict;
+    expect(v).toBe("correct");
   });
 });

@@ -7,6 +7,10 @@ export type NotePresence = {
   octaveMatch: boolean;
   /** Raw score: peak dB near f0 minus the effective floor (max(floorDb, maxDb − 60)). */
   scoreDb: number;
+  /** Absolute peak level (dB) at the note's own fundamental. */
+  levelDb: number;
+  /** Absolute level of the louder octave neighbour (midi ± 12). */
+  octaveLevelDb: number;
 };
 
 export type ExpectedResult = { notes: NotePresence[]; allPresent: boolean };
@@ -217,10 +221,17 @@ export function checkExpected(
     const present = acceptedSet.has(midi);
     // An accepted note that is itself expected is explained by that expected
     // note and cannot also stand in for this one (octave dyads, I1).
-    const octaveMatch =
-      !present &&
-      [midi - 12, midi + 12].some((o) => acceptedSet.has(o) && !expectedSet.has(o));
-    return { midi, present, octaveMatch, scoreDb: scores.get(midi) ?? -Infinity };
+    const partners = present ? [] : [midi - 12, midi + 12].filter((o) => acceptedSet.has(o) && !expectedSet.has(o));
+    const level = (m: number) => (scores.get(m) ?? -Infinity) + floorDb;
+    return {
+      midi,
+      present,
+      octaveMatch: partners.length > 0,
+      scoreDb: scores.get(midi) ?? -Infinity,
+      levelDb: level(midi),
+      // Louder of the two octave neighbours (both are always scored as candidates).
+      octaveLevelDb: Math.max(level(midi - 12), level(midi + 12)),
+    };
   });
   return { notes, allPresent: notes.every((n) => n.present || n.octaveMatch) };
 }

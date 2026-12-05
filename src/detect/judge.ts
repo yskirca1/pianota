@@ -19,15 +19,29 @@ type Opts = {
   chordWindowMs: number;
   wrongClarity: number;
   /**
-   * Onset requirement (0 = off). A target counts as heard only after its own score
-   * rises this many dB above the quietest score it had since setTarget. Steady room
-   * sounds (mains hum, fans) sit on a note without rising, so they never count.
-   * An octave match needs the input level to have jumped (×ONSET_RMS_RATIO) instead.
+   * Note rise (0 = off): the target (or, for an octave match, its octave) must reach
+   * this many dB above the quietest level it had since setTarget. Steady sounds that
+   * sit on a note (mains hum) never rise.
    */
   onsetRiseDb: number;
+  /**
+   * Press detection (0 = off): the overall input level must jump this many dB above
+   * its LOUDEST level 100–300 ms earlier before anything counts. One frequency bin
+   * flickers in room noise, but the total level does not double without a key press.
+   */
+  levelRiseDb: number;
 };
 
-const ONSET_RMS_RATIO = 2;
+/** Onset compares the current level with frames ONSET_GAP..ONSET_SPAN back. */
+const ONSET_GAP = 4;
+const ONSET_SPAN = 12;
+
+/** True when `now` is ≥ rise dB above the max of the older history entries (frame-level onset). */
+function isOnset(history: number[], now: number, rise: number): boolean {
+  const older = history.slice(0, Math.max(0, history.length - (ONSET_GAP - 1)));
+  if (older.length < 3 || !Number.isFinite(now)) return false; // no history yet / nothing heard
+  return now >= Math.max(...older) + rise;
+}
 
 type TargetState = {
   midi: number;
@@ -36,7 +50,8 @@ type TargetState = {
   presentRun: number;
   hit: boolean;
   viaOctave: boolean;
-  baseDb: number; // quietest score since setTarget (onset baseline)
+  minOwn: number; // quietest own level since setTarget
+  minOct: number; // quietest octave-partner level since setTarget
 };
 
 const octaveEquivalent = (a: number, b: number) => (((a - b) % 12) + 12) % 12 === 0;
@@ -58,8 +73,8 @@ export class NoteJudge {
   private wrongMidi: number | null = null;
   private wrongRun = 0;
   private wrongFired = false;
-  private minRms = Infinity;
-  private levelJumped = false;
+  private rmsHist: number[] = [];
+  private pressed = false; // a press (level onset) was seen for this target
 
   constructor(opts: Partial<Opts> = {}) {
     this.o = {
@@ -69,6 +84,7 @@ export class NoteJudge {
       chordWindowMs: 1000,
       wrongClarity: 0.9,
       onsetRiseDb: 0,
+      levelRiseDb: 0,
       ...opts,
     };
   }
@@ -84,10 +100,11 @@ export class NoteJudge {
       presentRun: 0,
       hit: false,
       viaOctave: false,
-      baseDb: Infinity,
+      minOwn: Infinity,
+      minOct: Infinity,
     }));
-    this.minRms = Infinity;
-    this.levelJumped = false;
+    this.rmsHist = [];
+    this.pressed = false;
     this.firstHitMs = null;
     this.done = false;
     this.doneOctaveOff = false;
@@ -110,20 +127,28 @@ export class NoteJudge {
     }
 
     const rise = this.o.onsetRiseDb;
-    if (rise > 0) {
-      if (frame.rms >= ONSET_RMS_RATIO * this.minRms) this.levelJumped = true;
-      this.minRms = Math.min(this.minRms, frame.rms);
+    if (this.o.levelRiseDb > 0) {
+      const levelDb = 20 * Math.log10(Math.max(frame.rms, 1e-9));
+      if (!this.pressed && isOnset(this.rmsHist, levelDb, this.o.levelRiseDb)) this.pressed = true;
+      this.rmsHist.push(levelDb);
+      if (this.rmsHist.length > ONSET_SPAN) this.rmsHist.shift();
     }
+    const pressedOk = this.o.levelRiseDb <= 0 || this.pressed;
 
     for (const t of this.targets) {
       if (t.hit) continue;
       const p = frame.presence.find((x) => x.midi === t.midi);
       let heard = !!p && (p.present || p.octaveMatch);
+      heard = heard && pressedOk;
       if (rise > 0) {
-        const score = p && Number.isFinite(p.scoreDb) ? p.scoreDb : 0;
-        if (heard && p!.present) heard = score >= t.baseDb + rise;
-        else if (heard) heard = this.levelJumped;
-        if (t.presentRun === 0) t.baseDb = Math.min(t.baseDb, score);
+        const own = p ? p.levelDb : -Infinity;
+        const oct = p ? p.octaveLevelDb : -Infinity;
+        if (heard) heard = p!.present ? own >= t.minOwn + rise : oct >= t.minOct + rise;
+        if (t.presentRun === 0) {
+          // Quiet level before the press; -Infinity (not detected at all) counts as the floor.
+          t.minOwn = Math.min(t.minOwn, Number.isFinite(own) ? own : t.minOwn);
+          t.minOct = Math.min(t.minOct, Number.isFinite(oct) ? oct : t.minOct);
+        }
       }
       if (t.needsReattack) {
         t.absentRun = heard ? 0 : t.absentRun + 1;

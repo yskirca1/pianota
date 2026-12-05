@@ -78,6 +78,8 @@ export function summaryText(
     group('Tek el', s.single, s.passSingle),
     group('İki el', s.dual, s.passDual),
     `Oktav kayması: ${octaveOff}`,
+    // Per item: ms to green (o = octave match, x = not detected); shows which notes misbehave.
+    `Notalar (ms): ${results.map((r) => (r.detected ? `${r.ms}${r.octaveOff ? 'o' : ''}` : 'x')).join(' ')}`,
     `Ortalama süre: ${avgMs} ms`,
     ...(info.avgRms !== undefined ? [`Ortalama ses seviyesi (RMS): ${info.avgRms.toFixed(4)}`] : []),
     ...(info.avgLatencyMs != null ? [`Basıştan yeşile ortalama: ${info.avgLatencyMs} ms`] : []),

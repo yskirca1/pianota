@@ -109,3 +109,13 @@ describe('summaryText', () => {
     expect(t).toContain('Klavye: 61 tuş, kaydırma: 0, elle seçildi');
   });
 });
+
+it("summaryText lists each item: ms, o for octave, x for missed", () => {
+  const r = { low: 36, high: 96, keyCount: 61, shift: 0 } as const;
+  const results = [
+    { kind: "single" as const, detected: true, falseWrongs: 0, octaveOff: false, ms: 900 },
+    { kind: "single" as const, detected: true, falseWrongs: 0, octaveOff: true, ms: 1200 },
+    { kind: "dual" as const, detected: false, falseWrongs: 0, octaveOff: false, ms: 15000 },
+  ];
+  expect(summaryText(summarize(results), r, "UA", results)).toContain("Notalar (ms): 900 1200o x");
+});
