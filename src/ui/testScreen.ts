@@ -6,7 +6,7 @@ import { NoteJudge, type FrameAnalysis } from '../detect/judge';
 import { buildTestSequence, type TestItem } from '../testkit/sequence';
 import type { ItemResult } from '../testkit/metrics';
 import { renderKeyboard } from './keyboard';
-import { h, show } from './dom';
+import { h, show, orgPanel } from './dom';
 
 type Mark = 'target' | 'correct' | 'wrong';
 
@@ -43,16 +43,22 @@ export function runTest(
   let computeSum = 0;
   const results: ItemResult[] = [];
 
-  const progress = h('p', { class: 'muted' });
-  const heading = h('p', { class: 'prompt' });
-  const kb = h('div', { class: 'keyboard' });
+  const progress = h('span');
+  const heading = h('p', { class: 'line' });
+  const kb = h('div', { class: 'keys' });
   const status = h('p', { class: 'status' });
   const undo = h('button', { class: 'secondary', text: 'Gerçekten yanlış bastım' });
   const skip = h('button', { class: 'secondary', text: 'Bastım ama duymadı' });
   const resume = h('button', { class: 'primary', text: 'Devam' });
   undo.hidden = true;
   resume.hidden = true;
-  show(root, progress, heading, kb, status, undo, skip, resume);
+  show(
+    root,
+    orgPanel([h('p', { class: 'row' }, [h('span', { text: 'Pianota' }), progress]), heading, status], [kb]),
+    undo,
+    skip,
+    resume,
+  );
 
   let index = 0;
   let phase: 'running' | 'advancing' | 'paused' | 'done' = 'running';

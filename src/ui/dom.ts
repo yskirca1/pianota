@@ -18,3 +18,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
 export function show(root: HTMLElement, ...children: Node[]): void {
   root.replaceChildren(h('main', { class: 'screen' }, children));
 }
+
+/** The org's backlit display panel inside its graphite body; `below` sits under the panel (e.g. the keys). */
+export function orgPanel(lcdChildren: Node[], below: Node[] = []): HTMLElement {
+  return h('div', { class: 'org' }, [h('div', { class: 'lcd' }, lcdChildren), ...below]);
+}

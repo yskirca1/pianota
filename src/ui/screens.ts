@@ -4,7 +4,7 @@ import { manualRange, rangeFromCalibration, type KeyboardRange } from '../calibr
 import { StableNote, ReleaseWait } from '../calibrate/stable';
 import { noteLabelTr } from '../core/notes';
 import { summarize, summaryText, type ItemResult } from '../testkit/metrics';
-import { h, show } from './dom';
+import { h, show, orgPanel } from './dom';
 import { runTest, type TestDiagnostics } from './testScreen';
 
 /** Keyboard range plus how it was obtained (shown in the result text). */
@@ -70,8 +70,12 @@ function showStart(root: HTMLElement): void {
   });
   show(
     root,
-    h('h1', { text: 'Pianota mikrofon testi' }),
-    h('p', { text: 'Telefonu orgun nota sehpasına koy. Orgda otomatik ritim ve eşlik kapalı olsun.' }),
+    h('h1', { text: 'Pianota' }),
+    orgPanel([
+      h('p', { class: 'line', text: 'Mikrofon testi' }),
+      h('p', { class: 'small', text: 'Telefon orgu dinleyip doğru tuşa basıp basmadığını söyleyecek.' }),
+    ]),
+    h('p', { text: 'Telefonu orgun nota sehpasına koy. Orgda piyano sesini seç; otomatik ritim ve eşlik kapalı olsun.' }),
     button,
     error,
   );
@@ -80,8 +84,8 @@ function showStart(root: HTMLElement): void {
 function showCalibrate(root: HTMLElement, mic: MicHandle, failures = 0): void {
   void mic.ctx.resume(); // may be suspended (created outside the gesture, or after background)
   const prompt = h('p', { class: 'prompt' });
-  const heard = h('p', { class: 'heard', text: '–' });
-  const info = h('p', { class: 'muted' });
+  const heard = h('p', { class: 'big', text: '–' });
+  const info = h('p', { class: 'small' });
   const setPrompt = (side: 'soldaki' | 'sağdaki') =>
     (prompt.innerHTML = `Orgun <strong>en ${side}</strong> tuşuna bas ve bırak.`);
   setPrompt('soldaki');
@@ -100,9 +104,7 @@ function showCalibrate(root: HTMLElement, mic: MicHandle, failures = 0): void {
     root,
     h('h1', { text: 'Klavyeyi tanıyalım' }),
     prompt,
-    h('p', { class: 'muted', text: 'Duyulan nota:' }),
-    heard,
-    info,
+    orgPanel([h('p', { class: 'small', text: 'Duyulan nota' }), heard, info]),
     ...(manual ? [manual] : []),
   );
 
@@ -163,8 +165,10 @@ function finishCalibration(
     show(
       root,
       h('h1', { text: 'Klavyeyi tanıyalım' }),
-      h('p', { class: 'error', text: 'Tuşlar tam algılanamadı, tekrar deneyelim.' }),
-      h('p', { class: 'muted', text: heardText }),
+      orgPanel([
+        h('p', { class: 'line', text: 'Tuşlar tam algılanamadı.' }),
+        h('p', { class: 'small', text: heardText }),
+      ]),
       h('button', { class: 'primary', text: 'Tekrar dene', onclick: () => showCalibrate(root, mic, failed) }),
       ...(failed >= MANUAL_AFTER_FAILURES ? manualChoiceNodes(root, mic) : []),
     );
@@ -174,8 +178,10 @@ function finishCalibration(
   show(
     root,
     h('h1', { text: 'Klavyeyi tanıyalım' }),
-    h('p', { class: 'ok', text: `${r.keyCount} tuşlu org bulundu` }),
-    h('p', { class: 'muted', text: heardText }),
+    orgPanel([
+      h('p', { class: 'line', text: `${r.keyCount} tuşlu org bulundu` }),
+      h('p', { class: 'small', text: heardText }),
+    ]),
     h('button', { class: 'primary', text: 'Devam', onclick: () => startTest(root, mic, calib) }),
     h('button', { class: 'secondary', text: 'Tekrar dene', onclick: () => showCalibrate(root, mic, failures) }),
   );
@@ -252,8 +258,7 @@ function showSummary(
   show(
     root,
     h('h1', { text: `Sonuç (Test ${pastRuns.length})` }),
-    line('Tek el', s.passSingle),
-    line('İki el', s.passDual),
+    orgPanel([line('Tek el', s.passSingle), line('İki el', s.passDual)]),
     h('p', {
       class: 'muted',
       text: 'Testi 2–3 kez tekrarla ve kutudaki tüm sonuçları birlikte gönder.',
