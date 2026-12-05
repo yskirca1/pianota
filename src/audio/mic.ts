@@ -44,6 +44,8 @@ export function micErrorMessage(err: unknown): string {
   if (name === 'NotAllowedError')
     return 'Mikrofon izni verilmedi. Tarayıcı ayarlarından bu siteye mikrofon izni verip sayfayı yenile.';
   if (name === 'NotFoundError') return 'Mikrofon bulunamadı.';
+  if (name === 'NotReadableError')
+    return 'Mikrofon başka bir uygulama tarafından kullanılıyor. Diğer uygulamaları kapatıp tekrar dene.';
   if (message === NO_MEDIA_DEVICES) return 'Mikrofon için sayfa https:// ile açılmalı.';
   return `Mikrofon açılamadı: ${message}`;
 }

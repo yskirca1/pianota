@@ -80,8 +80,32 @@ describe('summarize', () => {
 
   it('handles empty groups', () => {
     const s = summarize([]);
-    expect(s.single).toEqual({ attempts: 0, detectRate: 0, falseWrongRate: 0 });
+    expect(s.single).toEqual({ attempts: 0, detected: 0, falseWrongs: 0, detectRate: 0, falseWrongRate: 0 });
     expect(s.passSingle).toBe(false);
     expect(s.passDual).toBe(false);
+  });
+});
+
+describe('summaryText', () => {
+  const results = [...ok('single', 20, 19, 1), ...ok('dual', 10, 9)];
+  const s = summarize(results);
+
+  it('includes raw counts for both groups and uses "İki el"', () => {
+    const t = summaryText(s, r, 'UA', results);
+    expect(t).toContain('Tek el: 19/20 algılandı (%95), haksız yanlış 1 (%5) -> KALDI');
+    expect(t).toContain('İki el: 9/10 algılandı (%90), haksız yanlış 0 (%0) -> GEÇTİ');
+    expect(t).not.toContain('Çift el');
+  });
+
+  it('includes calibration details and average RMS', () => {
+    const shifted = { low: 36, high: 96, keyCount: 61, shift: 12 } as const;
+    const t = summaryText(s, shifted, 'UA', results, { heardLow: 48, heardHigh: 108, avgRms: 0.01234 });
+    expect(t).toContain('Klavye: 61 tuş, kaydırma: 12, duyulan en pes: Do3, en tiz: Do8');
+    expect(t).toContain('Ortalama ses seviyesi (RMS): 0.0123');
+  });
+
+  it('marks a manually chosen keyboard size', () => {
+    const t = summaryText(s, r, 'UA', results, { manual: true });
+    expect(t).toContain('Klavye: 61 tuş, kaydırma: 0, elle seçildi');
   });
 });

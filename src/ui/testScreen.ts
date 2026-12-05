@@ -12,14 +12,18 @@ type Mark = 'target' | 'correct' | 'wrong';
 const ITEM_TIMEOUT_MS = 15000;
 const ADVANCE_MS = 600;
 const WRONG_SHOW_MS = 1500;
+/** Dead input (RMS exactly 0 or AudioContext not running) for this long pauses the test. */
+const DEAD_INPUT_MS = 1000;
 
-/** Runs the 30-item test; calls `onDone` with one result per item. */
+export type TestDiagnostics = { avgRms: number };
+
+/** Runs the 30-item test; calls `onDone` with one result per item and diagnostics. */
 export function runTest(
   root: HTMLElement,
   mic: MicHandle,
   range: KeyboardRange,
   seed: number,
-  onDone: (results: ItemResult[]) => void,
+  onDone: (results: ItemResult[], diag: TestDiagnostics) => void,
 ): void {
   const items: TestItem[] = buildTestSequence(range, seed);
   const shift = range.shift;
@@ -41,6 +45,10 @@ export function runTest(
   let phase: 'running' | 'advancing' | 'paused' | 'done' = 'running';
   let itemStart = 0;
   let falseWrongs = 0;
+  let countedIndex = -1; // item whose falseWrongs are being counted
+  let deadSince: number | null = null;
+  let rmsSum = 0;
+  let rmsFrames = 0;
   let heardNotes: number[] = [];
   let stopLoop: (() => void) | null = null;
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +78,12 @@ export function runTest(
     // The judge uses `previous` itself for re-attack and the wrong filter.
     heardNotes = target;
     judge.setTarget(target, previous);
-    falseWrongs = 0;
+    // Restarting the same item after a pause keeps its "wrong" count (M1).
+    if (index !== countedIndex) {
+      falseWrongs = 0;
+      countedIndex = index;
+    }
+    deadSince = null;
     itemStart = performance.now();
     phase = 'running';
     progress.textContent = `${index + 1} / ${items.length}`;
@@ -110,6 +123,17 @@ export function runTest(
 
   function onFrame(f: FrameAnalysis): void {
     if (phase !== 'running') return;
+    if (f.rms === 0 || mic.ctx.state !== 'running') {
+      deadSince ??= f.timeMs;
+      if (f.timeMs - deadSince > DEAD_INPUT_MS) {
+        void mic.ctx.resume();
+        pause('Mikrofon sesi gelmiyor. Mikrofonu kapatan bir şey olmadığından emin ol, sonra Devam’a dokun.');
+      }
+      return;
+    }
+    deadSince = null;
+    rmsSum += f.rms;
+    rmsFrames++;
     const r = judge.push(f);
     if (r.verdict === 'correct') return finishItem(true, r.octaveOff);
     if (r.verdict !== 'wrong') return;
@@ -136,20 +160,24 @@ export function runTest(
     stopLoop?.();
     stopLoop = null;
     document.removeEventListener('visibilitychange', onVisibility);
-    onDone(results);
+    onDone(results, { avgRms: rmsFrames ? rmsSum / rmsFrames : 0 });
   }
 
-  function onVisibility(): void {
-    if (document.visibilityState !== 'hidden' || phase === 'done' || phase === 'paused') return;
+  function pause(message: string): void {
+    if (phase === 'done' || phase === 'paused') return;
     clearTimers();
     stopLoop?.();
     stopLoop = null;
     phase = 'paused';
-    status.textContent = 'Test durdu. Hazır olunca Devam’a dokun.';
+    status.textContent = message;
     status.className = 'status';
     undo.hidden = true;
     skip.hidden = true;
     resume.hidden = false;
+  }
+
+  function onVisibility(): void {
+    if (document.visibilityState === 'hidden') pause('Test durdu. Hazır olunca Devam’a dokun.');
   }
 
   undo.addEventListener('click', () => {
@@ -161,7 +189,7 @@ export function runTest(
   skip.addEventListener('click', () => finishItem(false, false));
   resume.addEventListener('click', () => {
     void mic.ctx.resume(); // iOS may suspend the AudioContext while in background
-    startItem(); // the interrupted item restarts with a fresh 15 s window
+    startItem(); // the interrupted item restarts with a fresh 15 s window, keeping its wrong count
   });
   document.addEventListener('visibilitychange', onVisibility);
 

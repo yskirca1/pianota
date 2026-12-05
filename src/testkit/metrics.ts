@@ -1,4 +1,5 @@
 import type { KeyboardRange } from '../calibrate/range';
+import { noteLabelTr } from '../core/notes';
 
 export type ItemResult = {
   kind: 'single' | 'dual';
@@ -7,15 +8,32 @@ export type ItemResult = {
   octaveOff: boolean;
   ms: number;
 };
-export type Stat = { attempts: number; detectRate: number; falseWrongRate: number };
+export type Stat = {
+  attempts: number;
+  detected: number;
+  falseWrongs: number;
+  detectRate: number;
+  falseWrongRate: number;
+};
 export type Summary = { single: Stat; dual: Stat; passSingle: boolean; passDual: boolean };
+
+/** Calibration and diagnostic details for one run (all optional). */
+export type RunInfo = {
+  /** Heard lowest/highest key during calibration (MIDI). */
+  heardLow?: number | null;
+  heardHigh?: number | null;
+  /** Keyboard size was chosen by hand (calibration failed). */
+  manual?: boolean;
+  /** Average input RMS over the analysed test frames. */
+  avgRms?: number;
+};
 
 function stat(rs: ItemResult[]): Stat {
   const attempts = rs.length;
-  if (attempts === 0) return { attempts: 0, detectRate: 0, falseWrongRate: 0 };
   const detected = rs.filter((r) => r.detected).length;
-  const fw = rs.reduce((s, r) => s + r.falseWrongs, 0);
-  return { attempts, detectRate: detected / attempts, falseWrongRate: fw / attempts };
+  const falseWrongs = rs.reduce((s, r) => s + r.falseWrongs, 0);
+  if (attempts === 0) return { attempts: 0, detected: 0, falseWrongs: 0, detectRate: 0, falseWrongRate: 0 };
+  return { attempts, detected, falseWrongs, detectRate: detected / attempts, falseWrongRate: falseWrongs / attempts };
 }
 
 export function summarize(results: ItemResult[]): Summary {
@@ -36,17 +54,28 @@ export function summaryText(
   range: KeyboardRange,
   userAgent: string,
   results: ItemResult[] = [],
+  info: RunInfo = {},
 ): string {
   const octaveOff = results.filter((r) => r.octaveOff).length;
   const avgMs = results.length ? Math.round(results.reduce((a, r) => a + r.ms, 0) / results.length) : 0;
   const verdict = (b: boolean) => (b ? 'GEÇTİ' : 'KALDI');
+  const group = (label: string, st: Stat, pass: boolean) =>
+    `${label}: ${st.detected}/${st.attempts} algılandı (${pct(st.detectRate)}), ` +
+    `haksız yanlış ${st.falseWrongs} (${pct(st.falseWrongRate)}) -> ${verdict(pass)}`;
+  let keyboard = `Klavye: ${range.keyCount} tuş, kaydırma: ${range.shift}`;
+  if (info.heardLow != null && info.heardHigh != null) {
+    keyboard += `, duyulan en pes: ${noteLabelTr(info.heardLow)}, en tiz: ${noteLabelTr(info.heardHigh)}`;
+  } else if (info.manual) {
+    keyboard += ', elle seçildi';
+  }
   return [
     'Pianota mikrofon testi sonucu',
-    `Klavye: ${range.keyCount} tuş, kaydırma: ${range.shift}`,
-    `Tek el: ${s.single.attempts} deneme, algılama ${pct(s.single.detectRate)}, haksız yanlış ${pct(s.single.falseWrongRate)} -> ${verdict(s.passSingle)}`,
-    `Çift el: ${s.dual.attempts} deneme, algılama ${pct(s.dual.detectRate)}, haksız yanlış ${pct(s.dual.falseWrongRate)} -> ${verdict(s.passDual)}`,
+    keyboard,
+    group('Tek el', s.single, s.passSingle),
+    group('İki el', s.dual, s.passDual),
     `Oktav kayması: ${octaveOff}`,
     `Ortalama süre: ${avgMs} ms`,
+    ...(info.avgRms !== undefined ? [`Ortalama ses seviyesi (RMS): ${info.avgRms.toFixed(4)}`] : []),
     `Cihaz: ${userAgent}`,
   ].join('\n');
 }
