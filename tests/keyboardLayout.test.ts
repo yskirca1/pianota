@@ -19,3 +19,26 @@ describe('keyboardLayout', () => {
     expect(cs.x + cs.w / 2).toBeCloseTo(1, 5);
   });
 });
+
+import { stripStart } from '../src/ui/keyboardLayout';
+
+describe('stripStart', () => {
+  const keys = keyboardLayout(36, 96);
+  it('returns 0 with no marks', () => expect(stripStart(keys, [], 14)).toBe(0));
+  it('centers on the span of both hands', () => {
+    const s = stripStart(keys, [48, 72], 14); // whites 7 .. 14 -> span fits
+    const xs = [48, 72].map((m) => keys.find((k) => k.midi === m)!.x);
+    expect(s).toBeLessThanOrEqual(xs[0]);
+    expect(s + 14).toBeGreaterThanOrEqual(xs[1] + 1);
+  });
+  it('keeps lowest mark visible when span too wide', () => {
+    const s = stripStart(keys, [40, 96], 14);
+    const x = keys.find((k) => k.midi === 40)!.x;
+    expect(s).toBeLessThanOrEqual(x);
+    expect(s + 14).toBeGreaterThan(x);
+  });
+  it('clamps to the keyboard edges', () => {
+    expect(stripStart(keys, [36], 14)).toBe(0);
+    expect(stripStart(keys, [96], 14)).toBe(36 - 14);
+  });
+});

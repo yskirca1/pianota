@@ -18,3 +18,16 @@ export function keyboardLayout(low: number, high: number): KeyRect[] {
   }
   return keys;
 }
+
+/** Start x (white-key units) of a strip `stripW` wide: centered on the marked keys if they fit, else keeping the lowest mark visible. */
+export function stripStart(keys: KeyRect[], marked: Iterable<number>, stripW: number): number {
+  const set = new Set(marked);
+  const ms = keys.filter((k) => set.has(k.midi));
+  const total = keys.filter((k) => !k.black).length;
+  const maxStart = Math.max(0, total - stripW);
+  if (ms.length === 0) return 0;
+  const minX = Math.min(...ms.map((k) => k.x));
+  const maxX = Math.max(...ms.map((k) => k.x + k.w));
+  const start = maxX - minX <= stripW ? (minX + maxX) / 2 - stripW / 2 : minX - 0.5;
+  return Math.max(0, Math.min(maxStart, start));
+}
