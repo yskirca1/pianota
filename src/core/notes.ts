@@ -18,6 +18,12 @@ export function noteNameTr(midi: number): string {
   return NAMES_TR[mod12(Math.round(midi))];
 }
 
+/** Note name with octave number (scientific pitch: MIDI 60 = Do4). */
+export function noteLabelTr(midi: number): string {
+  const m = Math.round(midi);
+  return `${noteNameTr(m)}${Math.floor(m / 12) - 1}`;
+}
+
 export function isBlackKey(midi: number): boolean {
   return BLACK.has(mod12(Math.round(midi)));
 }

@@ -19,3 +19,9 @@ export function rangeFromCalibration(
   const shift = Math.round((heardLow - std.low) / 12) * 12;
   return { low: std.low, high: std.high, keyCount: std.keyCount, shift };
 }
+
+/** Standard range for a manually chosen keyboard size (no octave shift). */
+export function manualRange(keyCount: 49 | 61 | 76 | 88): KeyboardRange {
+  const std = STANDARD.find((s) => s.keyCount === keyCount)!;
+  return { low: std.low, high: std.high, keyCount, shift: 0 };
+}

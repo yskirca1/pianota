@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { midiToFreq, freqToMidi, noteNameTr, isBlackKey } from '../src/core/notes';
+import { midiToFreq, freqToMidi, noteNameTr, noteLabelTr, isBlackKey } from '../src/core/notes';
 
 describe('notes', () => {
   it('midiToFreq', () => {
@@ -14,6 +14,12 @@ describe('notes', () => {
     expect(noteNameTr(60)).toBe('Do');
     expect(noteNameTr(61)).toBe('Do#');
     expect(noteNameTr(71)).toBe('Si');
+  });
+  it('noteLabelTr adds the octave number (Do4 = middle C)', () => {
+    expect(noteLabelTr(60)).toBe('Do4');
+    expect(noteLabelTr(36)).toBe('Do2');
+    expect(noteLabelTr(21)).toBe('La0');
+    expect(noteLabelTr(108)).toBe('Do8');
   });
   it('isBlackKey', () => {
     expect(isBlackKey(61)).toBe(true);

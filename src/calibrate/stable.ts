@@ -29,18 +29,29 @@ export class StableNote {
   }
 }
 
-/** True once no pitch (dominant === null) has been heard for `frames` consecutive frames. */
-export class SilenceWait {
+/**
+ * True once the held (accepted) pitch has been gone for `frames` consecutive
+ * frames: no pitch, an unclear one (clarity < minClarity) or a different midi.
+ * Unlike waiting for dominant === null, this cannot stall on room noise.
+ */
+export class ReleaseWait {
+  private held: number | null = null;
   private run = 0;
 
-  constructor(private readonly frames = 3) {}
+  constructor(
+    private readonly frames = 3,
+    private readonly minClarity = 0.9,
+  ) {}
 
   push(d: DominantPitch | null): boolean {
-    this.run = d === null ? this.run + 1 : 0;
+    const holding = !!d && d.clarity >= this.minClarity && d.midi === this.held;
+    this.run = holding ? 0 : this.run + 1;
     return this.run >= this.frames;
   }
 
-  reset(): void {
+  /** Starts waiting for `held` to be released. */
+  reset(held: number | null = null): void {
+    this.held = held;
     this.run = 0;
   }
 }
