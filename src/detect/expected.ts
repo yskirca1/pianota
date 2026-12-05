@@ -1,0 +1,147 @@
+import { midiToFreq } from '../core/notes';
+import type { Spectrum } from './spectrum';
+
+export type NotePresence = {
+  midi: number;
+  present: boolean;
+  octaveMatch: boolean;
+  /** Raw score: peak dB near f0 minus the spectrum floor. */
+  scoreDb: number;
+};
+
+export type ExpectedResult = { notes: NotePresence[]; allPresent: boolean };
+
+/** Peak search half-width in cents (widened to at least one bin, see binWindow). */
+const WINDOW_CENTS = 40;
+/** Minimum raw score (dB over floor) for a candidate to be accepted. */
+const MIN_SCORE_DB = 15;
+/** Required margin over each non-expected ±1 semitone neighbour. */
+const NEIGHBOUR_MARGIN_DB = 3;
+/** Neighbour comparison uses the lowest harmonic (1..4) at or above this frequency. */
+const NEIGHBOUR_MIN_HZ = 200;
+const NEIGHBOUR_MAX_HARMONIC = 4;
+/** Harmonics of accepted lower notes checked for coincidence with a candidate. */
+const SIEVE_MIN_HARMONIC = 2;
+const SIEVE_MAX_HARMONIC = 6;
+/** Candidate must exceed the predicted harmonic level by this much. */
+const SIEVE_MARGIN_DB = 6;
+/** Fallback drop below harmonic h−1 when neither neighbour harmonic is usable. */
+const SIEVE_FALLBACK_DROP_DB = 3;
+/** A neighbour harmonic this far below the other one is treated as absent. */
+const SIEVE_ABSENT_GAP_DB = 20;
+
+/** Frequency search range: max(±40 cents, ±1 bin) around f. */
+function binWindow(spec: Spectrum, f: number): [number, number] {
+  const r = Math.pow(2, WINDOW_CENTS / 1200);
+  const lo = Math.min(f / r, f - spec.binHz);
+  const hi = Math.max(f * r, f + spec.binHz);
+  return [lo, hi];
+}
+
+/** True if frequency g falls inside the search window around f. */
+function near(spec: Spectrum, f: number, g: number): boolean {
+  const [lo, hi] = binWindow(spec, f);
+  return g >= lo && g <= hi;
+}
+
+/** Highest bin dB within the search window around f (floorDb if out of range). */
+function peakDb(spec: Spectrum, f: number): number {
+  const [lo, hi] = binWindow(spec, f);
+  const k0 = Math.max(0, Math.ceil(lo / spec.binHz));
+  const k1 = Math.min(spec.db.length - 1, Math.floor(hi / spec.binHz));
+  let best = -Infinity;
+  for (let k = k0; k <= k1; k++) best = Math.max(best, spec.db[k]);
+  return best === -Infinity ? spec.floorDb : best;
+}
+
+/** True if frequency g lies on the harmonic series of fundamental f. */
+function onSeries(spec: Spectrum, f: number, g: number): boolean {
+  const k = Math.round(g / f);
+  return k >= 1 && near(spec, k * f, g);
+}
+
+/**
+ * Predicted level of harmonic h of a lower note (fundamental fl) when it lands
+ * on candidate fundamental fc: mean dB of the usable harmonics h−1 and h+1;
+ * if neither is usable, harmonic h−1 level − 3 dB.
+ * A neighbour harmonic is usable if it is not itself on fc's harmonic series
+ * and is not absent, i.e. not more than SIEVE_ABSENT_GAP_DB below the other
+ * neighbour (an absent harmonic sits at leakage/floor level, which carries no
+ * envelope information and would drag a dB mean arbitrarily low).
+ */
+function predictedHarmonicDb(spec: Spectrum, fl: number, h: number, fc: number): number {
+  const cands = [h - 1, h + 1]
+    .map((j) => j * fl)
+    .filter((f) => !onSeries(spec, fc, f))
+    .map((f) => peakDb(spec, f));
+  const strongest = Math.max(...cands);
+  const levels = cands.filter((db) => db >= strongest - SIEVE_ABSENT_GAP_DB);
+  if (levels.length === 0) return peakDb(spec, (h - 1) * fl) - SIEVE_FALLBACK_DROP_DB;
+  return levels.reduce((a, b) => a + b, 0) / levels.length;
+}
+
+/** Sieve: reject a candidate explained by a harmonic of an accepted lower note. */
+function passesSieve(spec: Spectrum, midi: number, accepted: number[]): boolean {
+  const fc = midiToFreq(midi);
+  const own = peakDb(spec, fc);
+  for (const low of accepted) {
+    if (low >= midi) continue;
+    const fl = midiToFreq(low);
+    for (let h = SIEVE_MIN_HARMONIC; h <= SIEVE_MAX_HARMONIC; h++) {
+      if (!near(spec, fc, h * fl)) continue;
+      if (own < predictedHarmonicDb(spec, fl, h, fc) + SIEVE_MARGIN_DB) return false;
+    }
+  }
+  return true;
+}
+
+/** Lowest harmonic (1..4) at or above 200 Hz, so bass neighbours are resolvable. */
+function comparisonHarmonic(f0: number): number {
+  for (let h = 1; h <= NEIGHBOUR_MAX_HARMONIC; h++) if (h * f0 >= NEIGHBOUR_MIN_HZ) return h;
+  return NEIGHBOUR_MAX_HARMONIC;
+}
+
+function beatsNeighbours(spec: Spectrum, midi: number, expected: Set<number>): boolean {
+  const f0 = midiToFreq(midi);
+  const h = comparisonHarmonic(f0);
+  const own = peakDb(spec, h * f0);
+  for (const nb of [midi - 1, midi + 1]) {
+    if (expected.has(nb)) continue;
+    if (own < peakDb(spec, h * midiToFreq(nb)) + NEIGHBOUR_MARGIN_DB) return false;
+  }
+  return true;
+}
+
+/** Checks whether each expected MIDI note is sounding in the spectrum. */
+export function checkExpected(
+  spec: Spectrum,
+  expected: number[],
+  extraCandidates: number[] = [],
+): ExpectedResult {
+  const expectedSet = new Set(expected);
+  const candidates = [
+    ...new Set([...expected, ...expected.map((m) => m - 12), ...expected.map((m) => m + 12), ...extraCandidates]),
+  ].sort((a, b) => a - b);
+
+  const scores = new Map<number, number>();
+  const accepted: number[] = [];
+  for (const midi of candidates) {
+    const score = peakDb(spec, midiToFreq(midi)) - spec.floorDb;
+    scores.set(midi, score);
+    if (
+      passesSieve(spec, midi, accepted) &&
+      score >= MIN_SCORE_DB &&
+      beatsNeighbours(spec, midi, expectedSet)
+    ) {
+      accepted.push(midi);
+    }
+  }
+
+  const acceptedSet = new Set(accepted);
+  const notes = expected.map((midi): NotePresence => {
+    const present = acceptedSet.has(midi);
+    const octaveMatch = !present && (acceptedSet.has(midi - 12) || acceptedSet.has(midi + 12));
+    return { midi, present, octaveMatch, scoreDb: scores.get(midi) ?? -Infinity };
+  });
+  return { notes, allPresent: notes.every((n) => n.present || n.octaveMatch) };
+}
