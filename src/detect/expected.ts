@@ -5,7 +5,7 @@ export type NotePresence = {
   midi: number;
   present: boolean;
   octaveMatch: boolean;
-  /** Raw score: peak dB near f0 minus the spectrum floor. */
+  /** Raw score: peak dB near f0 minus the effective floor (max(floorDb, maxDb − 60)). */
   scoreDb: number;
 };
 
@@ -29,6 +29,21 @@ const SIEVE_MARGIN_DB = 6;
 const SIEVE_FALLBACK_DROP_DB = 3;
 /** A neighbour harmonic this far below the other one is treated as absent. */
 const SIEVE_ABSENT_GAP_DB = 20;
+/**
+ * Sub-harmonic offsets (semitones) always added as candidates for each expected
+ * note, so a lower note whose harmonic h = 2..6 lands on it can be sieved:
+ * −12 (h2), −19 (h3), −24 (h4), −28 (h5), −31 (h6).
+ */
+/**
+ * Usable dynamic range below the loudest bin. The effective floor for scoring
+ * is max(floorDb, maxDb − this): on very clean input the median floor sits far
+ * below window leakage, which would otherwise let a note with no energy at its
+ * own fundamental (only leakage) pass the 15 dB fundamental check.
+ */
+const DYNAMIC_RANGE_DB = 60;
+const SUBHARMONIC_OFFSETS = [12, 19, 24, 28, 31];
+/** Harmonics of expected notes considered when screening neighbours (R5). */
+const EXPECTED_SERIES_MAX_HARMONIC = 6;
 
 /** Frequency search range: max(±40 cents, ±1 bin) around f. */
 function binWindow(spec: Spectrum, f: number): [number, number] {
@@ -101,18 +116,39 @@ function comparisonHarmonic(f0: number): number {
   return NEIGHBOUR_MAX_HARMONIC;
 }
 
+/** True if frequency f lies on harmonic 1..6 of any expected note. */
+function onExpectedSeries(spec: Spectrum, f: number, expected: Set<number>): boolean {
+  for (const e of expected) {
+    const fe = midiToFreq(e);
+    for (let h = 1; h <= EXPECTED_SERIES_MAX_HARMONIC; h++) if (near(spec, f, h * fe)) return true;
+  }
+  return false;
+}
+
+/**
+ * The candidate must beat each ±1 semitone neighbour by NEIGHBOUR_MARGIN_DB at
+ * the comparison harmonic. Neighbours that are expected notes, or whose
+ * comparison harmonic coincides with an expected note's harmonic series, are
+ * skipped (their energy legitimately belongs to an expected note).
+ */
 function beatsNeighbours(spec: Spectrum, midi: number, expected: Set<number>): boolean {
   const f0 = midiToFreq(midi);
   const h = comparisonHarmonic(f0);
   const own = peakDb(spec, h * f0);
   for (const nb of [midi - 1, midi + 1]) {
     if (expected.has(nb)) continue;
-    if (own < peakDb(spec, h * midiToFreq(nb)) + NEIGHBOUR_MARGIN_DB) return false;
+    const fNb = h * midiToFreq(nb);
+    if (onExpectedSeries(spec, fNb, expected)) continue;
+    if (own < peakDb(spec, fNb) + NEIGHBOUR_MARGIN_DB) return false;
   }
   return true;
 }
 
-/** Checks whether each expected MIDI note is sounding in the spectrum. */
+/**
+ * Checks whether each expected MIDI note is sounding in the spectrum.
+ * Note: an empty `expected` list yields `allPresent: true` (vacuous truth);
+ * callers must guard against that themselves.
+ */
 export function checkExpected(
   spec: Spectrum,
   expected: number[],
@@ -120,13 +156,23 @@ export function checkExpected(
 ): ExpectedResult {
   const expectedSet = new Set(expected);
   const candidates = [
-    ...new Set([...expected, ...expected.map((m) => m - 12), ...expected.map((m) => m + 12), ...extraCandidates]),
+    ...new Set([
+      ...expected,
+      ...expected.map((m) => m + 12),
+      ...expected.flatMap((m) => SUBHARMONIC_OFFSETS.map((d) => m - d)),
+      ...extraCandidates,
+    ]),
   ].sort((a, b) => a - b);
+
+  let maxDb = -Infinity;
+  for (let k = 0; k < spec.db.length; k++) maxDb = Math.max(maxDb, spec.db[k]);
+  const floorDb = Math.max(spec.floorDb, maxDb - DYNAMIC_RANGE_DB);
 
   const scores = new Map<number, number>();
   const accepted: number[] = [];
   for (const midi of candidates) {
-    const score = peakDb(spec, midiToFreq(midi)) - spec.floorDb;
+    // Own-fundamental score (R4): must be ≥ MIN_SCORE_DB over the effective floor.
+    const score = peakDb(spec, midiToFreq(midi)) - floorDb;
     scores.set(midi, score);
     if (
       passesSieve(spec, midi, accepted) &&

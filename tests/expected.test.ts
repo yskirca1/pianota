@@ -37,3 +37,30 @@ test('silence/noise only is not present', () => {
 test('low bass C2 detected', () => {
   expect(checkExpected(spec([36]), [36]).allPresent).toBe(true);
 });
+
+// --- Regression tests (fix round 1) ---
+const allNotesPresent = (r: ReturnType<typeof checkExpected>) => r.notes.every((n) => n.present);
+
+test('C3 played does not fake expected G4', () => {
+  expect(checkExpected(spec([48]), [67]).allPresent).toBe(false);
+  expect(checkExpected(spec([48], { noiseDb: -20 }), [67]).allPresent).toBe(false);
+});
+test('A2 played does not fake expected E4', () => {
+  expect(checkExpected(spec([45]), [64]).allPresent).toBe(false);
+});
+test('C3+G4 both present', () => {
+  expect(allNotesPresent(checkExpected(spec([48, 67]), [48, 67]))).toBe(true);
+});
+test('C3+C4 both present', () => {
+  expect(allNotesPresent(checkExpected(spec([48, 60]), [48, 60]))).toBe(true);
+});
+test('C#2 played, C2 expected → not present', () => {
+  expect(checkExpected(spec([37]), [36]).allPresent).toBe(false);
+});
+test('C major triad per-note present', () => {
+  expect(allNotesPresent(checkExpected(spec([60, 64, 67]), [60, 64, 67]))).toBe(true);
+  expect(allNotesPresent(checkExpected(spec([60, 64, 67], { noiseDb: -30 }), [60, 64, 67]))).toBe(true);
+});
+test('C2+B3 both present', () => {
+  expect(allNotesPresent(checkExpected(spec([36, 59]), [36, 59]))).toBe(true);
+});
