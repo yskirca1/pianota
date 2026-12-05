@@ -1,2 +1,4 @@
-const app = document.querySelector<HTMLDivElement>('#app')!;
-app.innerHTML = '<h1>Pianota</h1>';
+import './ui/style.css';
+import { startApp } from './ui/screens';
+
+startApp(document.querySelector<HTMLDivElement>('#app')!);
