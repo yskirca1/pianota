@@ -23,7 +23,7 @@ export function runTest(
 ): void {
   const items: TestItem[] = buildTestSequence(range, seed);
   const shift = range.shift;
-  const judge = new NoteJudge();
+  const judge = new NoteJudge({ heardRange: { low: range.low + shift, high: range.high + shift } });
   const results: ItemResult[] = [];
 
   const progress = h('p', { class: 'muted' });
@@ -65,7 +65,10 @@ export function runTest(
     const prev = index > 0 ? items[index - 1].notes : [];
     const target = it.notes.map((n) => n + shift);
     const previous = prev.map((n) => n + shift);
-    heardNotes = [...new Set([...target, ...previous])];
+    // Only the target notes go to detection: sending the (likely still ringing)
+    // previous notes would switch off the neighbour/leakage protection for them.
+    // The judge uses `previous` itself for re-attack and the wrong filter.
+    heardNotes = target;
     judge.setTarget(target, previous);
     falseWrongs = 0;
     itemStart = performance.now();

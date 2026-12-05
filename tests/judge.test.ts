@@ -141,4 +141,38 @@ describe('NoteJudge', () => {
     for (let m = 55; m <= 70; m++) fs.push(frame((m - 55) * 50, { dom: [m, 0.95] }));
     expect(run(j, fs).some((x) => x.verdict === 'wrong')).toBe(false);
   });
+
+  const wrongs = (j: NoteJudge, midi: number) =>
+    run(j, Array.from({ length: 8 }, (_, i) => frame(i * 50, { dom: [midi, 0.97] }))).some(
+      (x) => x.verdict === 'wrong',
+    );
+
+  test('dominant outside the heard range is never wrong', () => {
+    const j = new NoteJudge({ heardRange: { low: 36, high: 96 } });
+    j.setTarget([48, 63], []);
+    expect(wrongs(j, 29)).toBe(false);
+    j.setTarget([60], []);
+    expect(wrongs(j, 100)).toBe(false);
+    j.setTarget([60], []);
+    expect(wrongs(j, 62)).toBe(true); // in range, unrelated → still wrong
+    // without a range the out-of-range pitch is judged as before
+    const k = new NoteJudge();
+    k.setTarget([60], []);
+    expect(wrongs(k, 100)).toBe(true);
+  });
+
+  test('sub-harmonic of a target or previous note is never wrong', () => {
+    for (const off of [12, 19, 24, 28, 31, 34, 36]) {
+      const j = new NoteJudge();
+      j.setTarget([51, 72], []);
+      expect(wrongs(j, 72 - off), `target-${off}`).toBe(false);
+      j.setTarget([84], [67]);
+      expect(wrongs(j, 67 - off), `previous-${off}`).toBe(false);
+    }
+    const j = new NoteJudge();
+    j.setTarget([51, 60], []);
+    expect(wrongs(j, 32)).toBe(false); // 51 − 19 (pitchy case 51+60 → 32)
+    j.setTarget([51, 60], []);
+    expect(wrongs(j, 30)).toBe(true); // not a sub-harmonic → wrong
+  });
 });

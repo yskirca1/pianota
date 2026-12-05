@@ -21,7 +21,26 @@ function pick(rnd: () => number, lo: number, hi: number, range: KeyboardRange): 
   return a + Math.floor(rnd() * (b - a + 1));
 }
 
-/** 20 singles (60-84) then 10 duals (left 48-59 + right 60-72), all within range; deterministic per seed. */
+/**
+ * Right − left intervals never used for dyads: at/near one or two octaves the
+ * left note's harmonics (or its octave match) can complete the dyad on their own.
+ */
+const EXCLUDED_DYAD_INTERVALS = new Set([11, 12, 13, 23, 24]);
+const DYAD_RETRIES = 20;
+
+/** Right-hand note in 60-72 whose interval to `left` is not excluded (deterministic). */
+function pickRight(rnd: () => number, left: number, range: KeyboardRange): number {
+  for (let i = 0; i < DYAD_RETRIES; i++) {
+    const r = pick(rnd, 60, 72, range);
+    if (!EXCLUDED_DYAD_INTERVALS.has(r - left)) return r;
+  }
+  for (let r = Math.max(60, range.low); r <= Math.min(72, range.high); r++) {
+    if (!EXCLUDED_DYAD_INTERVALS.has(r - left)) return r;
+  }
+  return pick(rnd, 60, 72, range);
+}
+
+/** 20 singles (60-84) then 10 duals (left 48-59 + right 60-72, no near-octave intervals), all within range; deterministic per seed. */
 export function buildTestSequence(range: KeyboardRange, seed: number): TestItem[] {
   const rnd = mulberry32(seed);
   const singles: number[] = [];
@@ -31,10 +50,8 @@ export function buildTestSequence(range: KeyboardRange, seed: number): TestItem[
   singles[13] = singles[12];
   const items: TestItem[] = singles.map((n) => ({ kind: 'single', notes: [n] }));
   for (let i = 0; i < 10; i++) {
-    items.push({
-      kind: 'dual',
-      notes: [pick(rnd, 48, 59, range), pick(rnd, 60, 72, range)],
-    });
+    const left = pick(rnd, 48, 59, range);
+    items.push({ kind: 'dual', notes: [left, pickRight(rnd, left, range)] });
   }
   return items;
 }

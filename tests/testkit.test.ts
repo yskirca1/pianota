@@ -35,6 +35,25 @@ describe('buildTestSequence', () => {
       }
     }
   });
+
+  it('never builds dyads at or near an octave / two octaves (right − left ∉ {11,12,13,23,24})', () => {
+    const ranges = [
+      { low: 36, high: 84, keyCount: 49, shift: 0 },
+      { low: 36, high: 96, keyCount: 61, shift: 0 },
+      { low: 28, high: 103, keyCount: 76, shift: 0 },
+      { low: 21, high: 108, keyCount: 88, shift: 0 },
+    ] as const;
+    for (const range of ranges) {
+      for (let seed = 0; seed < 200; seed++) {
+        const seq = buildTestSequence(range, seed);
+        expect(buildTestSequence(range, seed)).toEqual(seq);
+        for (const d of seq.filter((i) => i.kind === 'dual')) {
+          expect([11, 12, 13, 23, 24]).not.toContain(d.notes[1] - d.notes[0]);
+          expect(d.notes.every((n) => n >= range.low && n <= range.high)).toBe(true);
+        }
+      }
+    }
+  });
 });
 
 const ok = (kind: 'single' | 'dual', n: number, det: number, fw = 0): ItemResult[] =>

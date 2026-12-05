@@ -69,6 +69,30 @@ function peakDb(spec: Spectrum, f: number): number {
   return best === -Infinity ? spec.floorDb : best;
 }
 
+/**
+ * True if the highest bin in the search window around f is a real local
+ * maximum, i.e. not a slope rising towards a stronger peak just outside the
+ * window (leakage from a semitone-away partial, e.g. the 2nd harmonic of a
+ * note 11 or 13 semitones below).
+ */
+function isLocalPeak(spec: Spectrum, f: number): boolean {
+  const [lo, hi] = binWindow(spec, f);
+  const k0 = Math.max(0, Math.ceil(lo / spec.binHz));
+  const k1 = Math.min(spec.db.length - 1, Math.floor(hi / spec.binHz));
+  let best = -Infinity;
+  let kBest = -1;
+  for (let k = k0; k <= k1; k++) {
+    if (spec.db[k] > best) {
+      best = spec.db[k];
+      kBest = k;
+    }
+  }
+  if (kBest < 0) return false;
+  const left = kBest > 0 ? spec.db[kBest - 1] : -Infinity;
+  const right = kBest < spec.db.length - 1 ? spec.db[kBest + 1] : -Infinity;
+  return best >= left && best >= right;
+}
+
 /** True if frequency g lies on the harmonic series of fundamental f. */
 function onSeries(spec: Spectrum, f: number, g: number): boolean {
   const k = Math.round(g / f);
@@ -130,15 +154,19 @@ function onExpectedSeries(spec: Spectrum, f: number, expected: Set<number>): boo
  * the comparison harmonic. Neighbours that are expected notes, or whose
  * comparison harmonic coincides with an expected note's harmonic series, are
  * skipped (their energy legitimately belongs to an expected note).
+ * These skips apply only to expected candidates: an internal candidate (octave,
+ * sub-harmonic, dominant) must beat every neighbour, otherwise an expected
+ * note's own energy leaking into a semitone-away window (bass resolution is
+ * ~1 bin per semitone) would accept it and fake an octave match (I1).
  */
 function beatsNeighbours(spec: Spectrum, midi: number, expected: Set<number>): boolean {
   const f0 = midiToFreq(midi);
   const h = comparisonHarmonic(f0);
   const own = peakDb(spec, h * f0);
+  const isExpected = expected.has(midi);
   for (const nb of [midi - 1, midi + 1]) {
-    if (expected.has(nb)) continue;
     const fNb = h * midiToFreq(nb);
-    if (onExpectedSeries(spec, fNb, expected)) continue;
+    if (isExpected && (expected.has(nb) || onExpectedSeries(spec, fNb, expected))) continue;
     if (own < peakDb(spec, fNb) + NEIGHBOUR_MARGIN_DB) return false;
   }
   return true;
@@ -177,6 +205,7 @@ export function checkExpected(
     if (
       passesSieve(spec, midi, accepted) &&
       score >= MIN_SCORE_DB &&
+      isLocalPeak(spec, midiToFreq(midi)) &&
       beatsNeighbours(spec, midi, expectedSet)
     ) {
       accepted.push(midi);
@@ -186,7 +215,11 @@ export function checkExpected(
   const acceptedSet = new Set(accepted);
   const notes = expected.map((midi): NotePresence => {
     const present = acceptedSet.has(midi);
-    const octaveMatch = !present && (acceptedSet.has(midi - 12) || acceptedSet.has(midi + 12));
+    // An accepted note that is itself expected is explained by that expected
+    // note and cannot also stand in for this one (octave dyads, I1).
+    const octaveMatch =
+      !present &&
+      [midi - 12, midi + 12].some((o) => acceptedSet.has(o) && !expectedSet.has(o));
     return { midi, present, octaveMatch, scoreDb: scores.get(midi) ?? -Infinity };
   });
   return { notes, allPresent: notes.every((n) => n.present || n.octaveMatch) };

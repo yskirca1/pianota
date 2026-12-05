@@ -11,6 +11,8 @@ export type Verdict = 'waiting' | 'correct' | 'wrong';
 export type JudgeResult = { verdict: Verdict; octaveOff: boolean };
 
 type Opts = {
+  /** Calibrated heard range; a dominant pitch outside it is never "wrong". */
+  heardRange?: { low: number; high: number };
   presentFrames: number;
   absentFrames: number;
   wrongFrames: number;
@@ -28,6 +30,13 @@ type TargetState = {
 };
 
 const octaveEquivalent = (a: number, b: number) => (((a - b) % 12) + 12) % 12 === 0;
+
+/**
+ * Semitone offsets below a sounding note at which pitchy may report a stable
+ * "missing fundamental" on dyads (sub-harmonics 2,3,4,5,6,7,8).
+ */
+const SUBHARMONIC_OFFSETS = [12, 19, 24, 28, 31, 34, 36];
+const isSubharmonic = (m: number, of: number) => SUBHARMONIC_OFFSETS.includes(of - m);
 
 export class NoteJudge {
   private readonly o: Opts;
@@ -55,7 +64,9 @@ export class NoteJudge {
     this.previous = [...previous];
     this.targets = expected.map((midi) => ({
       midi,
-      needsReattack: previous.includes(midi),
+      // The previous note (or its octave, which reads as an octave match) may
+      // still be ringing: require it to fall silent before counting a hit.
+      needsReattack: previous.some((p) => p === midi || Math.abs(p - midi) === 12),
       absentRun: 0,
       presentRun: 0,
       hit: false,
@@ -128,8 +139,10 @@ export class NoteJudge {
     }
     if (this.wrongFired || this.wrongRun < this.o.wrongFrames) return false;
     const m = d.midi;
-    if (this.targets.some((t) => octaveEquivalent(m, t.midi))) return false;
-    if (this.previous.some((p) => octaveEquivalent(m, p))) return false;
+    const r = this.o.heardRange;
+    if (r && (m < r.low || m > r.high)) return false;
+    const related = [...this.targets.map((t) => t.midi), ...this.previous];
+    if (related.some((n) => octaveEquivalent(m, n) || isSubharmonic(m, n))) return false;
     this.wrongFired = true;
     return true;
   }
