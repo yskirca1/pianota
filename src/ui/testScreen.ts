@@ -42,10 +42,19 @@ export function runTest(
     // previous note fading out never do both.
     onsetRiseDb: 12,
     levelRiseDb: 4,
+    // Single notes: the pitch detector decides (a wrong key reads as that key).
+    pitchDecides: true,
   });
   const onsets = new OnsetTracker();
   const latencies: number[] = [];
   let computeSum = 0;
+  // Clear pitches heard during the current item (real keys) -> diagnostic in the summary.
+  const heardCounts = new Map<number, number>();
+  const mostHeard = (): number | null => {
+    let best: number | null = null;
+    for (const [m, n] of heardCounts) if (best === null || n > heardCounts.get(best)!) best = m;
+    return best;
+  };
   const results: ItemResult[] = [];
 
   const progress = h('span');
@@ -109,6 +118,7 @@ export function runTest(
     }
     deadSince = null;
     onsets.reset();
+    heardCounts.clear();
     itemStart = performance.now();
     phase = 'running';
     progress.textContent = `${index + 1} / ${items.length}`;
@@ -134,6 +144,8 @@ export function runTest(
       falseWrongs,
       octaveOff,
       ms: Math.round(performance.now() - itemStart),
+      target: item().notes,
+      heard: mostHeard(),
     });
     if (detected) {
       renderKeyboard(kb, range, marks('correct'));
@@ -159,6 +171,10 @@ export function runTest(
     deadSince = null;
     rmsSum += f.rms;
     rmsFrames++;
+    if (f.dominant && f.dominant.clarity >= 0.9) {
+      const real = f.dominant.midi - shift;
+      heardCounts.set(real, (heardCounts.get(real) ?? 0) + 1);
+    }
     computeSum += computeMs;
     onsets.push(f.timeMs, f.rms);
     const r = judge.push(f);

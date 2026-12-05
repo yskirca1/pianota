@@ -119,3 +119,14 @@ it("summaryText lists each item: ms, o for octave, x for missed", () => {
   ];
   expect(summaryText(summarize(results), r, "UA", results)).toContain("Notalar (ms): 900 1200o x");
 });
+
+it('summaryText shows target > heard per item when recorded', () => {
+  const r = { low: 36, high: 96, keyCount: 61, shift: 0 } as const;
+  const results = [
+    { kind: 'single' as const, detected: true, falseWrongs: 0, octaveOff: false, ms: 900, target: [60], heard: 60 },
+    { kind: 'single' as const, detected: false, falseWrongs: 1, octaveOff: false, ms: 15000, target: [64], heard: 67 },
+    { kind: 'dual' as const, detected: false, falseWrongs: 0, octaveOff: false, ms: 15000, target: [48, 64], heard: null },
+  ];
+  const text = summaryText(summarize(results), r, 'UA', results);
+  expect(text).toMatch(/Hedef>duyulan: Do4>Do4 Mi4>Sol4 Do3\+Mi4>-/);
+});

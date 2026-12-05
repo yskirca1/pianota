@@ -7,6 +7,10 @@ export type ItemResult = {
   falseWrongs: number;
   octaveOff: boolean;
   ms: number;
+  /** Real keys asked for. */
+  target?: number[];
+  /** Real key most often heard clearly during the item (pitch detector), null if none. */
+  heard?: number | null;
 };
 export type Stat = {
   attempts: number;
@@ -80,6 +84,9 @@ export function summaryText(
     `Oktav kayması: ${octaveOff}`,
     // Per item: ms to green (o = octave match, x = not detected); shows which notes misbehave.
     `Notalar (ms): ${results.map((r) => (r.detected ? `${r.ms}${r.octaveOff ? 'o' : ''}` : 'x')).join(' ')}`,
+    ...(results.some((r) => r.target)
+      ? [`Hedef>duyulan: ${results.map((r) => `${(r.target ?? []).map(noteLabelTr).join('+')}>${r.heard == null ? '-' : noteLabelTr(r.heard)}`).join(' ')}`]
+      : []),
     `Ortalama süre: ${avgMs} ms`,
     ...(info.avgRms !== undefined ? [`Ortalama ses seviyesi (RMS): ${info.avgRms.toFixed(4)}`] : []),
     ...(info.avgLatencyMs != null ? [`Basıştan yeşile ortalama: ${info.avgLatencyMs} ms`] : []),

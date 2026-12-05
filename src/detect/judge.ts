@@ -30,6 +30,13 @@ type Opts = {
    * flickers in room noise, but the total level does not double without a key press.
    */
   levelRiseDb: number;
+  /**
+   * Let the pitch detector decide (default off). A single target counts only when the
+   * clear pitch heard is the target (or its octave): a wrong key reads as that key,
+   * whatever the spectrum shows at the target. For chords, a clear pitch unrelated to
+   * every target vetoes the spectral match.
+   */
+  pitchDecides: boolean;
 };
 
 /** Onset compares the current level with frames ONSET_GAP..ONSET_SPAN back. */
@@ -85,6 +92,7 @@ export class NoteJudge {
       wrongClarity: 0.9,
       onsetRiseDb: 0,
       levelRiseDb: 0,
+      pitchDecides: false,
       ...opts,
     };
   }
@@ -134,13 +142,29 @@ export class NoteJudge {
       if (this.rmsHist.length > ONSET_SPAN) this.rmsHist.shift();
     }
     const pressedOk = this.o.levelRiseDb <= 0 || this.pressed;
+    const d = frame.dominant;
+    const clear = !!d && d.clarity >= this.o.wrongClarity;
+    const byPitch = this.o.pitchDecides && this.targets.length === 1;
+    // Chords: a clear pitch that belongs to none of the targets means another key.
+    const vetoed =
+      this.o.pitchDecides &&
+      !byPitch &&
+      clear &&
+      !this.targets.some((t) => octaveEquivalent(d!.midi, t.midi) || isSubharmonic(d!.midi, t.midi));
 
     for (const t of this.targets) {
       if (t.hit) continue;
       const p = frame.presence.find((x) => x.midi === t.midi);
-      let heard = !!p && (p.present || p.octaveMatch);
-      heard = heard && pressedOk;
-      if (rise > 0) {
+      let heard: boolean;
+      let viaOctave: boolean;
+      if (byPitch) {
+        heard = pressedOk && clear && octaveEquivalent(d!.midi, t.midi);
+        viaOctave = heard && d!.midi !== t.midi;
+      } else {
+        heard = !!p && (p.present || p.octaveMatch) && pressedOk && !vetoed;
+        viaOctave = heard && !p!.present;
+      }
+      if (rise > 0 && !byPitch) {
         const own = p ? p.levelDb : -Infinity;
         const oct = p ? p.octaveLevelDb : -Infinity;
         if (heard) heard = p!.present ? own >= t.minOwn + rise : oct >= t.minOct + rise;
@@ -161,7 +185,7 @@ export class NoteJudge {
       t.presentRun = heard ? t.presentRun + 1 : 0;
       if (t.presentRun >= this.o.presentFrames) {
         t.hit = true;
-        t.viaOctave = !p!.present;
+        t.viaOctave = viaOctave;
         if (this.firstHitMs === null) this.firstHitMs = frame.timeMs;
       }
     }

@@ -231,3 +231,63 @@ describe("a press must be real (onsetRiseDb + levelRiseDb)", () => {
     expect(v).toBe("correct");
   });
 });
+
+describe('pitchDecides: the pitch detector decides single notes', () => {
+  const f = (t: number, rms: number, dom: [number, number] | null, present: number[] = []) => ({
+    timeMs: t,
+    rms,
+    presence: present.map((midi) => ({ midi, present: true, octaveMatch: false, scoreDb: 30, levelDb: -20, octaveLevelDb: -80 })),
+    dominant: dom ? { midi: dom[0], cents: 0, clarity: dom[1] } : null,
+  });
+  const judge = (target: number[]) => {
+    const j = new NoteJudge({ pitchDecides: true, levelRiseDb: 4, onsetRiseDb: 12, presentFrames: 3 });
+    j.setTarget(target, []);
+    // Quiet room before the press: the targets are analysed but low and not present.
+    for (let i = 0; i < 8; i++)
+      j.push({
+        ...f(i * 25, 0.003, null),
+        presence: target.map((midi) => ({ midi, present: false, octaveMatch: false, scoreDb: 0, levelDb: -70, octaveLevelDb: -80 })),
+      });
+    return j;
+  };
+
+  test('the right key pressed: pitch = target for 3 frames -> correct', () => {
+    const j = judge([60]);
+    const v = [0, 1, 2].map((i) => j.push(f(200 + i * 25, 0.03, [60, 0.97])).verdict);
+    expect(v).toEqual(['waiting', 'waiting', 'correct']);
+  });
+
+  test('a wrong key: the spectrum may claim the target, the pitch says otherwise -> never correct', () => {
+    const j = judge([60]);
+    for (let i = 0; i < 40; i++) expect(j.push(f(200 + i * 25, 0.03, [67, 0.97], [60])).verdict).not.toBe('correct');
+  });
+
+  test('no clear pitch (noise) never counts, even if the spectrum claims the target', () => {
+    const j = judge([60]);
+    for (let i = 0; i < 40; i++) expect(j.push(f(200 + i * 25, 0.03, [60, 0.5], [60])).verdict).toBe('waiting');
+  });
+
+  test('the target an octave up counts, marked octaveOff', () => {
+    const j = judge([60]);
+    let r = { verdict: 'waiting', octaveOff: false } as JudgeResult;
+    for (let i = 0; i < 3; i++) r = j.push(f(200 + i * 25, 0.03, [72, 0.97]));
+    expect(r).toEqual({ verdict: 'correct', octaveOff: true });
+  });
+
+  test('a steady pitch without a press (no level jump) does not count', () => {
+    const j = new NoteJudge({ pitchDecides: true, levelRiseDb: 4, presentFrames: 3 });
+    j.setTarget([60], []);
+    for (let i = 0; i < 40; i++) expect(j.push(f(i * 25, 0.03, [60, 0.97])).verdict).toBe('waiting');
+  });
+
+  test('two hands: a clear unrelated pitch blocks the spectral match', () => {
+    const j = judge([48, 64]);
+    for (let i = 0; i < 40; i++) expect(j.push(f(200 + i * 25, 0.03, [55, 0.97], [48, 64])).verdict).not.toBe('correct');
+  });
+
+  test('two hands: dominant on one of the notes -> spectral match counts', () => {
+    const j = judge([48, 64]);
+    const v = [0, 1, 2].map((i) => j.push(f(200 + i * 25, 0.03, [48, 0.97], [48, 64])).verdict);
+    expect(v[2]).toBe('correct');
+  });
+});

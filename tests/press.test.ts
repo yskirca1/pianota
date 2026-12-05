@@ -28,7 +28,7 @@ function press(notes: number[], seed = 7): Float32Array {
 }
 
 function accepted(sig: Float32Array, target: number[]): boolean {
-  const j = new NoteJudge({ presentFrames: 3, absentFrames: 4, wrongFrames: 12, onsetRiseDb: 12, levelRiseDb: 4 });
+  const j = new NoteJudge({ presentFrames: 3, absentFrames: 4, wrongFrames: 12, onsetRiseDb: 12, levelRiseDb: 4, pitchDecides: true });
   j.setTarget(target, []);
   for (let t = 200; t <= 2600; t += 25) {
     const end = Math.round((t / 1000) * SR);
