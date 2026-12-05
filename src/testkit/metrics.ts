@@ -26,6 +26,10 @@ export type RunInfo = {
   manual?: boolean;
   /** Average input RMS over the analysed test frames. */
   avgRms?: number;
+  /** Average press → green time on detected items (from the input-level jump). */
+  avgLatencyMs?: number | null;
+  /** Average analysis cost per frame on this device. */
+  avgFrameMs?: number;
 };
 
 function stat(rs: ItemResult[]): Stat {
@@ -76,6 +80,8 @@ export function summaryText(
     `Oktav kayması: ${octaveOff}`,
     `Ortalama süre: ${avgMs} ms`,
     ...(info.avgRms !== undefined ? [`Ortalama ses seviyesi (RMS): ${info.avgRms.toFixed(4)}`] : []),
+    ...(info.avgLatencyMs != null ? [`Basıştan yeşile ortalama: ${info.avgLatencyMs} ms`] : []),
+    ...(info.avgFrameMs !== undefined ? [`Analiz süresi (kare başına): ${info.avgFrameMs} ms`] : []),
     `Cihaz: ${userAgent}`,
   ].join('\n');
 }

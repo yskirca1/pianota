@@ -224,6 +224,8 @@ function showSummary(
       heardHigh: calib.heardHigh,
       manual: calib.manual,
       avgRms: diag.avgRms,
+      avgLatencyMs: diag.avgLatencyMs,
+      avgFrameMs: diag.avgFrameMs,
     }),
   );
   const line = (label: string, pass: boolean) =>

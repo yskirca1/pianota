@@ -1,6 +1,7 @@
 import type { MicHandle } from '../audio/mic';
 import { startLoop } from '../audio/analyzer';
 import type { KeyboardRange } from '../calibrate/range';
+import { OnsetTracker } from '../testkit/latency';
 import { NoteJudge, type FrameAnalysis } from '../detect/judge';
 import { buildTestSequence, type TestItem } from '../testkit/sequence';
 import type { ItemResult } from '../testkit/metrics';
@@ -11,11 +12,13 @@ type Mark = 'target' | 'correct' | 'wrong';
 
 const ITEM_TIMEOUT_MS = 15000;
 const ADVANCE_MS = 600;
+/** Analysis cadence: 40 frames/s halves press → green latency vs 50 ms. */
+const HOP_MS = 25;
 const WRONG_SHOW_MS = 1500;
 /** Dead input (RMS exactly 0 or AudioContext not running) for this long pauses the test. */
 const DEAD_INPUT_MS = 1000;
 
-export type TestDiagnostics = { avgRms: number };
+export type TestDiagnostics = { avgRms: number; avgLatencyMs: number | null; avgFrameMs: number };
 
 /** Runs the 30-item test; calls `onDone` with one result per item and diagnostics. */
 export function runTest(
@@ -27,7 +30,17 @@ export function runTest(
 ): void {
   const items: TestItem[] = buildTestSequence(range, seed);
   const shift = range.shift;
-  const judge = new NoteJudge({ heardRange: { low: range.low + shift, high: range.high + shift } });
+  // Frame counts keep the original durations at the faster 25 ms cadence:
+  // 3 frames = 75 ms stable to accept, 4 = 100 ms release, 12 = 300 ms stable to say "wrong".
+  const judge = new NoteJudge({
+    heardRange: { low: range.low + shift, high: range.high + shift },
+    presentFrames: 3,
+    absentFrames: 4,
+    wrongFrames: 12,
+  });
+  const onsets = new OnsetTracker();
+  const latencies: number[] = [];
+  let computeSum = 0;
   const results: ItemResult[] = [];
 
   const progress = h('p', { class: 'muted' });
@@ -84,6 +97,7 @@ export function runTest(
       countedIndex = index;
     }
     deadSince = null;
+    onsets.reset();
     itemStart = performance.now();
     phase = 'running';
     progress.textContent = `${index + 1} / ${items.length}`;
@@ -97,7 +111,7 @@ export function runTest(
     renderKeyboard(kb, range, marks('target'));
     clearTimers();
     timeout = setTimeout(() => finishItem(false, false), ITEM_TIMEOUT_MS);
-    if (!stopLoop) stopLoop = startLoop(mic.analyser, () => heardNotes, onFrame);
+    if (!stopLoop) stopLoop = startLoop(mic.analyser, () => heardNotes, onFrame, HOP_MS);
   }
 
   function finishItem(detected: boolean, octaveOff: boolean): void {
@@ -121,7 +135,7 @@ export function runTest(
     advance = setTimeout(startItem, detected ? ADVANCE_MS : 0);
   }
 
-  function onFrame(f: FrameAnalysis): void {
+  function onFrame(f: FrameAnalysis, computeMs: number): void {
     if (phase !== 'running') return;
     if (f.rms === 0 || mic.ctx.state !== 'running') {
       deadSince ??= f.timeMs;
@@ -134,8 +148,13 @@ export function runTest(
     deadSince = null;
     rmsSum += f.rms;
     rmsFrames++;
+    computeSum += computeMs;
+    onsets.push(f.timeMs, f.rms);
     const r = judge.push(f);
-    if (r.verdict === 'correct') return finishItem(true, r.octaveOff);
+    if (r.verdict === 'correct') {
+      if (onsets.onset !== null) latencies.push(f.timeMs - onsets.onset);
+      return finishItem(true, r.octaveOff);
+    }
     if (r.verdict !== 'wrong') return;
     falseWrongs++;
     status.textContent = 'Yanlış';
@@ -160,7 +179,11 @@ export function runTest(
     stopLoop?.();
     stopLoop = null;
     document.removeEventListener('visibilitychange', onVisibility);
-    onDone(results, { avgRms: rmsFrames ? rmsSum / rmsFrames : 0 });
+    onDone(results, {
+      avgRms: rmsFrames ? rmsSum / rmsFrames : 0,
+      avgLatencyMs: latencies.length ? Math.round(latencies.reduce((a, b) => a + b, 0) / latencies.length) : null,
+      avgFrameMs: rmsFrames ? Math.round((computeSum / rmsFrames) * 10) / 10 : 0,
+    });
   }
 
   function pause(message: string): void {
