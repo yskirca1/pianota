@@ -1,0 +1,31 @@
+export type Category = 'meme' | 'anime' | 'dizi-film' | 'klasik' | 'turk';
+
+export const CATEGORY_LABELS: Record<Category, string> = {
+  meme: 'Meme & Reels',
+  anime: 'Anime',
+  'dizi-film': 'Dizi & Film',
+  klasik: 'Klasik',
+  turk: 'Herkesin bildiği',
+};
+
+export type Hand = 'right' | 'left';
+export type Hands = 'right' | 'left' | 'both';
+
+export const HANDS_LABELS: Record<Hands, string> = {
+  right: 'Sağ el',
+  left: 'Sol el',
+  both: 'İki el',
+};
+
+export type Song = {
+  id: string;
+  title: string;
+  composer?: string;
+  category: Category;
+  bpm: number;
+  right: string;
+  left?: string;
+};
+
+/** Dinlenme olay üretmez ama zamanı ilerletir. */
+export type NoteEvent = { beat: number; beats: number; midi: number };
