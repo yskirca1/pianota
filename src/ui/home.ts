@@ -17,6 +17,7 @@ export type HomeOptions = {
 // Filter choices survive navigation within the page session.
 let category: Category | 'all' = 'all';
 let hands: 'one' | 'two' = 'one';
+let query = '';
 
 /** Song list with category tabs, one/two-hand filter and links to calibration and the mic test. */
 export function showHome(root: HTMLElement, o: HomeOptions): void {
@@ -27,23 +28,47 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
   const handTabs = h('div', { class: 'tabs' });
   const list = h('div', { class: 'songs' });
   const error = h('p', { class: 'error' });
+  const search = h('input', { class: 'search' });
+  search.type = 'search';
+  search.placeholder = 'Şarkı ara: Moonlight, Naruto, Mario…';
+  search.enterKeyHint = 'search';
+  search.autocomplete = 'off';
+  search.setAttribute('aria-label', 'Şarkı ara');
+  search.value = query;
+  search.addEventListener('input', () => {
+    query = search.value;
+    render();
+  });
+  // Enter closes the phone keyboard so the results are visible.
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') search.blur(); });
 
   const tab = (label: string, on: boolean, pick: () => void) =>
     h('button', { class: `tab${on ? ' on' : ''}`, text: label, onclick: pick });
+  // Picking a category leaves the search.
+  const catTab = (label: string, on: boolean, pick: () => void) =>
+    tab(label, on && query.trim() === '', () => {
+      query = '';
+      search.value = '';
+      pick();
+    });
 
   function render(): void {
     const cats = (Object.keys(CATEGORY_LABELS) as Category[]).filter((c) => present.has(c));
     tabs.replaceChildren(
-      tab('Tümü', category === 'all', () => { category = 'all'; render(); }),
-      ...cats.map((c) => tab(CATEGORY_LABELS[c], category === c, () => { category = c; render(); })),
+      catTab('Tümü', category === 'all', () => { category = 'all'; render(); }),
+      ...cats.map((c) => catTab(CATEGORY_LABELS[c], category === c, () => { category = c; render(); })),
     );
     handTabs.replaceChildren(
       tab('Tek el', hands === 'one', () => { hands = 'one'; render(); }),
       tab('İki el', hands === 'two', () => { hands = 'two'; render(); }),
     );
-    const songs = filterSongs(o.songs, { category: category === 'all' ? undefined : category, hands });
+    const searching = query.trim().length > 0;
+    const songs = filterSongs(o.songs, { category: category === 'all' ? undefined : category, hands, query });
     if (songs.length === 0) {
-      list.replaceChildren(h('p', { class: 'empty', text: 'Bu seçimde şarkı yok. Başka bir kategori seç.' }));
+      const text = searching
+        ? `"${query.trim()}" bulunamadı. Başka bir ad dene.`
+        : 'Bu seçimde şarkı yok. Başka bir kategori seç.';
+      list.replaceChildren(h('p', { class: 'empty', text }));
       return;
     }
     list.replaceChildren(
@@ -92,6 +117,7 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
       ],
       [
         h('div', { class: 'panel' }, [
+          search,
           h('div', { class: 'panel-group' }, [h('span', { class: 'panel-print', text: 'Kategori' }), tabs]),
           h('div', { class: 'panel-group' }, [h('span', { class: 'panel-print', text: 'Eller' }), handTabs]),
         ]),

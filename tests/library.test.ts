@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { loadSongs, validateSong, hasHands, filterSongs } from '../src/songs/library';
+import { loadSongs, validateSong, hasHands, filterSongs, searchKey } from '../src/songs/library';
 
 describe('library', () => {
   const songs = loadSongs();
@@ -31,6 +31,17 @@ describe('library', () => {
     expect(two.every((s) => s.left !== undefined)).toBe(true);
     expect(two.some((s) => s.id === 'twinkle')).toBe(false);
     expect(filterSongs(songs, { hands: 'one' })).toHaveLength(songs.length); // every song has a right hand
-    expect(filterSongs(songs, { category: 'anime' })).toEqual([]);
+    expect(filterSongs(songs, { category: 'klasik' }).every((s) => s.category === 'klasik')).toBe(true);
+  });
+  it('arama: orijinal ad, Türkçe ad, besteci; aksan ve büyük harf fark etmez', () => {
+    const ids = (q: string) => filterSongs(songs, { query: q, category: 'meme' }).map((s) => s.id);
+    expect(ids('moonlight')).toContain('ay-isigi'); // search ignores the category
+    expect(ids('ay işığı')).toContain('ay-isigi');
+    expect(ids('AY ISIGI')).toContain('ay-isigi');
+    expect(ids('fur elise')).toContain('fur-elise');
+    expect(ids('beethoven sonata')).toEqual(['ay-isigi']);
+    expect(ids('zzzz')).toEqual([]);
+    expect(searchKey('  Für  Élise! ')).toBe('fur elise');
+    expect(searchKey('İSTİKLAL ılık')).toBe('istiklal ilik');
   });
 });

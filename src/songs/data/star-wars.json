@@ -1,6 +1,7 @@
 {
   "id": "star-wars",
-  "title": "Star Wars",
+  "title": "Star Wars (Main Title)",
+  "aka": "Yıldız Savaşları",
   "composer": "John Williams",
   "category": "dizi-film",
   "bpm": 108,

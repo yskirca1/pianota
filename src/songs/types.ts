@@ -20,6 +20,8 @@ export const HANDS_LABELS: Record<Hands, string> = {
 export type Song = {
   id: string;
   title: string;
+  /** Other names people search for (e.g. the Turkish name); not shown. */
+  aka?: string;
   composer?: string;
   category: Category;
   bpm: number;
