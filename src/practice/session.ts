@@ -20,8 +20,8 @@ export class PracticeSession {
   private states: StepState[];
   private index = 0;
   private wrongOnCurrent = false;
-  private firstTry = 0;
-  private hit = 0;
+  /** Per step: 0 = no credit, 1 = hit, 2 = hit on the first try. Per step so back() can undo it. */
+  private credit: (0 | 1 | 2)[];
   // rhythm clock
   private pausedTotal = 0;
   private pausedAt: number | null = null;
@@ -37,6 +37,7 @@ export class PracticeSession {
   ) {
     this.msPerBeat = 60000 / bpm;
     this.states = steps.map((_, i) => (i === 0 ? 'active' : 'pending'));
+    this.credit = steps.map(() => 0);
     this.easeFromBeat = steps.length ? steps[0].beat : 0;
   }
 
@@ -74,6 +75,33 @@ export class PracticeSession {
     return { openMs: at - WINDOW_BEFORE_MS, closeMs: at + WINDOW_AFTER_MS };
   }
 
+  /**
+   * Wait mode: go back one step (e.g. a step was accepted by mistake). The reopened
+   * step loses its credit and must be played again. Returns false if not possible.
+   */
+  back(nowMs: number): boolean {
+    if (this.mode !== 'wait' || this.index === 0) return false;
+    const fromBeat = this.beatAt(nowMs);
+    if (this.index < this.steps.length) this.states[this.index] = 'pending';
+    this.index--;
+    this.states[this.index] = 'active';
+    this.credit[this.index] = 0;
+    this.wrongOnCurrent = false;
+    this.easeFromBeat = fromBeat;
+    this.easeStartMs = nowMs;
+    return true;
+  }
+
+  /** Wait mode: skip the active step; it counts as missed. Returns false if not possible. */
+  skip(nowMs: number): boolean {
+    if (this.mode !== 'wait' || this.index >= this.steps.length) return false;
+    const fromBeat = this.steps[this.index].beat;
+    this.advance('missed', false);
+    this.easeFromBeat = fromBeat;
+    this.easeStartMs = nowMs;
+    return true;
+  }
+
   onWrong(): void {
     if (this.mode === 'wait') this.wrongOnCurrent = true;
   }
@@ -101,18 +129,16 @@ export class PracticeSession {
 
   result(): SessionResult {
     const total = this.steps.length;
-    const firstTry = this.mode === 'wait' ? this.firstTry : this.hit;
+    const hit = this.credit.filter((c) => c > 0).length;
+    const firstTry = this.mode === 'wait' ? this.credit.filter((c) => c === 2).length : hit;
     const accuracy = total ? firstTry / total : 0;
     const stars = accuracy >= 0.95 ? 3 : accuracy >= 0.8 ? 2 : accuracy >= 0.6 ? 1 : 0;
-    return { total, hit: this.hit, firstTry, accuracy, stars };
+    return { total, hit, firstTry, accuracy, stars };
   }
 
   private advance(state: 'hit' | 'missed', firstTry: boolean): void {
     this.states[this.index] = state;
-    if (state === 'hit') {
-      this.hit++;
-      if (firstTry) this.firstTry++;
-    }
+    this.credit[this.index] = state === 'hit' ? (firstTry ? 2 : 1) : 0;
     this.index++;
     this.wrongOnCurrent = false;
     if (this.index < this.steps.length) this.states[this.index] = 'active';

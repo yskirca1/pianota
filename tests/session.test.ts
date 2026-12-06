@@ -90,3 +90,65 @@ describe('PracticeSession', () => {
     expect(new PracticeSession([], 'wait', 60, 0).tick(0).finished).toBe(true);
   });
 });
+
+describe('wait mode: back / skip', () => {
+  // steps: E4 E4 G4 C4 at beats 0,1,2,3
+  test('back reopens the previous step and removes its credit', () => {
+    const s = new PracticeSession(steps, 'wait', 60, 0);
+    s.onCorrect(0); // step 0 hit (first try)
+    s.onCorrect(0); // step 1 hit (first try) — say it was accepted by mistake
+    expect(s.back(1000)).toBe(true);
+    const v = s.tick(2000);
+    expect(v.index).toBe(1);
+    expect(v.states.slice(0, 3)).toEqual(['hit', 'active', 'pending']);
+    expect(s.target()!.notes).toEqual([64]);
+    expect(s.result().hit).toBe(1);
+    s.onCorrect(2000); // replayed correctly
+    expect(s.result()).toMatchObject({ hit: 2, firstTry: 2 });
+  });
+
+  test('back at the first step does nothing', () => {
+    const s = new PracticeSession(steps, 'wait', 60, 0);
+    expect(s.back(0)).toBe(false);
+    expect(s.tick(0).index).toBe(0);
+  });
+
+  test('a wrong note on the step you went back from does not stick to the reopened step', () => {
+    const s = new PracticeSession(steps, 'wait', 60, 0);
+    s.onCorrect(0);
+    s.onWrong(); // wrong on step 1
+    s.back(0); // back to step 0
+    s.onCorrect(0); // step 0 replayed cleanly
+    expect(s.result().firstTry).toBe(1);
+  });
+
+  test('skip marks the step missed and moves on', () => {
+    const s = new PracticeSession(steps, 'wait', 60, 0);
+    expect(s.skip(0)).toBe(true);
+    const v = s.tick(0);
+    expect(v.index).toBe(1);
+    expect(v.states[0]).toBe('missed');
+    expect(s.result()).toMatchObject({ hit: 0, firstTry: 0 });
+  });
+
+  test('skipping the last step finishes the song; back after finishing reopens the last step', () => {
+    const s = new PracticeSession(steps, 'wait', 60, 0);
+    s.onCorrect(0);
+    s.onCorrect(0);
+    s.onCorrect(0);
+    s.skip(0);
+    expect(s.tick(0).finished).toBe(true);
+    expect(s.back(0)).toBe(true);
+    const v = s.tick(0);
+    expect(v.finished).toBe(false);
+    expect(v.index).toBe(3);
+    expect(v.states[3]).toBe('active');
+  });
+
+  test('back and skip do nothing in rhythm mode', () => {
+    const s = new PracticeSession(steps, 'rhythm', 60, 0);
+    expect(s.skip(2000)).toBe(false);
+    expect(s.back(2000)).toBe(false);
+    expect(s.tick(2000).index).toBe(0);
+  });
+});

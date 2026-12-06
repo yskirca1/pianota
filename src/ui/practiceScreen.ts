@@ -49,12 +49,17 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
   const canvas = h('canvas', { class: 'lanes' });
   const kb = h('div', { class: 'keys' });
   const quit = h('button', { class: 'secondary', text: 'Bitir' });
+  // Wait mode only: step back (a step was accepted by mistake) or skip a step.
+  const prev = h('button', { class: 'secondary', text: '◀ Önceki' });
+  const next = h('button', { class: 'secondary', text: 'Sonraki ▶' });
+  // One row (◀ Önceki | Bitir | Sonraki ▶) so everything stays on screen in landscape too.
+  const nav = o.mode === 'wait' ? h('div', { class: 'nav' }, [prev, quit, next]) : null;
   const panel = orgPanel(
     [h('p', { class: 'row' }, [h('span', { class: 'title', text: song.title }), progress]), status, resume],
     [canvas, kb],
   );
   panel.classList.add('practice');
-  show(root, panel, quit);
+  show(root, panel, nav ?? quit);
 
   let phase: 'running' | 'paused' | 'done' = 'running';
   let currentIndex = -1;
@@ -84,6 +89,7 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
     currentIndex = index;
     lastHeard = null; // an octave hint only uses pitches heard for this step
     progress.textContent = `${Math.min(index + 1, steps.length)} / ${steps.length}`;
+    prev.disabled = index === 0;
     const t = session.target();
     if (!t) {
       heardTarget = [];
@@ -198,6 +204,18 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
     syncTarget(session.tick(performance.now()).index, true); // fresh judge state after the break
     startRunning();
   });
+  /** Önceki / Sonraki: move the session, then point the judge at the new step afresh. */
+  function navigate(move: (now: number) => boolean): void {
+    if (phase !== 'running') return;
+    const now = performance.now();
+    if (!move(now)) return;
+    setStatus('', '', 0);
+    const view = session.tick(now);
+    syncTarget(view.index, true);
+    if (view.finished) finish();
+  }
+  prev.addEventListener('click', () => navigate((now) => session.back(now)));
+  next.addEventListener('click', () => navigate((now) => session.skip(now)));
   quit.addEventListener('click', () => {
     leave();
     o.onQuit();
