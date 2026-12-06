@@ -33,8 +33,10 @@ type Opts = {
    * setTarget. A press is any of:
    * - the overall level jumps this many dB above its LOUDEST level 100–300 ms earlier
    *   (a note out of silence);
-   * - the newest 16 ms level rises REATTACK_DB above its minimum SINCE setTarget
-   *   (a key released and struck again, also the same note);
+   * - an attack: the newest 16 ms level rises ATTACK_DB within ~50 ms, and that attack
+   *   came after the previous step's note started (a key struck again, also the same
+   *   note, even before the previous step was accepted). Piano and org voices only fade
+   *   while a key is held, so a rise means a new strike;
    * - the clearly heard pitch changes to another pitch class (legato: next key pressed
    *   before the previous one is released).
    * Room noise and hum do none of these; acceptance still needs the target itself.
@@ -56,10 +58,14 @@ const ONSET_SPAN = 12;
 
 /** True when `now` is ≥ rise dB above the max of the older history entries (frame-level onset). */
 /**
- * Re-attack: newest-16-ms level at least this many dB over its minimum since setTarget.
- * A quick release and re-press of the same key dips about 7 dB on an org voice.
+ * Attack: newest-16-ms level at least this many dB above the quietest 16 ms of the last
+ * ATTACK_LOOKBACK frames. A fast re-press over a ringing piano tail rises only a few dB.
  */
-const REATTACK_DB = 6;
+const ATTACK_DB = 3;
+const ATTACK_LOOKBACK = 3;
+// One strike is one attack: it is counted on the frame the rise begins (edge), so a
+// rise spread over several frames never counts twice. Noise flickers may make attacks
+// in silence, but nothing is accepted without the target pitch itself.
 /** A clear pitch older than this no longer counts as the previous pitch for legato. */
 const PITCH_MEMORY_MS = 400;
 
@@ -76,6 +82,7 @@ type TargetState = {
   presentRun: number;
   hit: boolean;
   viaOctave: boolean;
+  startMs: number; // when the current run of being heard began (the note's start)
   minOwn: number; // quietest own level since setTarget
   minOct: number; // quietest octave-partner level since setTarget
 };
@@ -102,7 +109,13 @@ export class NoteJudge {
   private wrongFired = false;
   private rmsHist: number[] = [];
   private pressed = false; // a press was seen since setTarget
-  private recentMin = Infinity; // newest-21-ms level minimum since setTarget
+  // Continuous across setTarget (the audio is): attack detection.
+  private levelHist: number[] = []; // quietest-16-ms levels of the last ATTACK_LOOKBACK frames
+  private rising = false; // the attack condition held on the previous frame
+  private attackMs = -Infinity; // time of the latest attack
+  private lastFrameMs = -Infinity;
+  private stepStartMs = -Infinity; // when the step just completed started sounding
+  private afterMs = -Infinity; // attacks after this count as a press for the current target
   // Kept across setTarget: the pitch is continuous, only changes after setTarget count.
   private lastClear: { midi: number; t: number } | null = null;
 
@@ -136,12 +149,16 @@ export class NoteJudge {
       presentRun: 0,
       hit: false,
       viaOctave: false,
+      startMs: Infinity,
       minOwn: Infinity,
       minOct: Infinity,
     }));
     this.rmsHist = [];
     this.pressed = false;
-    this.recentMin = Infinity;
+    // After a completed step, any attack after that step's note began is a new press
+    // (fast playing: the next strike may come before the step was accepted). After a
+    // reset (navigation, retry, resume) only attacks from now on count.
+    this.afterMs = this.done ? this.stepStartMs : this.lastFrameMs;
     this.firstHitMs = null;
     this.done = false;
     this.doneOctaveOff = false;
@@ -170,13 +187,17 @@ export class NoteJudge {
       this.rmsHist.push(levelDb);
       if (this.rmsHist.length > ONSET_SPAN) this.rmsHist.shift();
     }
-    // Re-attack (same or any note struck again) from the newest-21-ms level.
+    // Attack detection on the newest 16 ms (continuous across steps).
     const recentDb = 20 * Math.log10(Math.max(frame.recentRms ?? frame.rms, 1e-9));
     const dipDb = 20 * Math.log10(Math.max(frame.dipRms ?? frame.recentRms ?? frame.rms, 1e-9));
-    // Only a dip AFTER setTarget counts, so the attack of the note just accepted (the
-    // silence before it is older) can never pass for a second press.
-    this.recentMin = Math.min(this.recentMin, dipDb);
-    const reattack = recentDb >= this.recentMin + REATTACK_DB;
+    const floor = Math.min(dipDb, ...this.levelHist);
+    const rising = recentDb >= floor + ATTACK_DB;
+    if (rising && !this.rising) this.attackMs = frame.timeMs; // the rise begins: one strike
+    this.rising = rising;
+    this.levelHist.push(dipDb);
+    if (this.levelHist.length > ATTACK_LOOKBACK) this.levelHist.shift();
+    this.lastFrameMs = frame.timeMs;
+    const reattack = this.attackMs > this.afterMs;
     if (this.o.levelRiseDb > 0 && reattack) this.pressed = true;
     const pressedOk = this.o.levelRiseDb <= 0 || this.pressed;
     const d = frame.dominant;
@@ -231,6 +252,7 @@ export class NoteJudge {
         continue;
       }
       t.presentRun = heard ? t.presentRun + 1 : 0;
+      if (t.presentRun === 1) t.startMs = frame.timeMs;
       if (t.presentRun >= this.o.presentFrames) {
         t.hit = true;
         t.viaOctave = viaOctave;
@@ -241,6 +263,7 @@ export class NoteJudge {
     const octaveOff = this.targets.some((t) => t.hit && t.viaOctave);
     if (this.targets.length > 0 && this.targets.every((t) => t.hit)) {
       this.done = true;
+      this.stepStartMs = Math.min(...this.targets.map((t) => t.startMs));
       this.doneOctaveOff = octaveOff;
       return { verdict: 'correct', octaveOff };
     }
@@ -272,3 +295,6 @@ export class NoteJudge {
     return true;
   }
 }
+
+
+

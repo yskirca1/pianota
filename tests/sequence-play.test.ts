@@ -99,3 +99,20 @@ describe('a held key is not a second press', () => {
     expect(play([60], [], 3000)).toBe(0);
   });
 });
+
+describe('fast repeated notes', () => {
+  // A key tapped quickly: the release-and-press dip can come before the previous
+  // step is even accepted (acceptance needs ~75 ms of stable pitch).
+  for (const [hold, gap] of [[200, 40], [140, 35], [100, 30]] as const) {
+    test(`same note 6 times, held ${hold} ms with ${gap} ms gaps`, () => {
+      const presses = detached([64, 64, 64, 64, 64, 64], 1000, hold, gap);
+      expect(play([64, 64, 64, 64, 64, 64], presses, 1000 + 6 * (hold + gap) + 800)).toBe(6);
+    });
+  }
+
+  test('fast mixed melody: repeated notes at ~7 notes per second', () => {
+    const midis = [67, 67, 67, 64, 65, 65, 65, 62];
+    const presses = detached(midis, 1000, 110, 30);
+    expect(play(midis, presses, 3000)).toBe(8);
+  });
+});
