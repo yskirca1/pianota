@@ -1,4 +1,5 @@
-import { hasHands } from '../songs/library';
+import { hasHands, loadSongs } from '../songs/library';
+import { songNumber } from './home';
 import { HANDS_LABELS, type Hands, type Song } from '../songs/types';
 import { buildSteps } from '../practice/steps';
 import type { Mode } from '../practice/session';
@@ -29,7 +30,7 @@ export function showSong(root: HTMLElement, song: Song, o: SongOptions): void {
 
   const handTabs = h('div', { class: 'tabs' });
   const modeTabs = h('div', { class: 'tabs' });
-  const best = h('p', { class: 'muted' });
+  const best = h('p', { class: 'small' });
   const error = h('p', { class: 'error' });
   const listen = h('button', { class: 'secondary', text: 'Dinle' });
   const start = h('button', { class: 'primary', text: 'Başla' });
@@ -89,18 +90,24 @@ export function showSong(root: HTMLElement, song: Song, o: SongOptions): void {
   render();
   show(
     root,
-    orgPanel([
-      h('p', { class: 'line', text: song.title }),
-      song.composer ? h('p', { class: 'small', text: song.composer }) : null,
-    ].filter((n): n is HTMLParagraphElement => n !== null)),
-    h('p', { class: 'label', text: 'Hangi el?' }),
-    handTabs,
-    h('p', { class: 'label', text: 'Nasıl çalalım?' }),
-    modeTabs,
-    best,
-    h('p', { class: 'muted', text: 'Telefonu orgun nota sehpasına koy. Orgda piyano sesini seç; otomatik ritim ve eşlik kapalı olsun.' }),
-    listen,
-    start,
+    orgPanel(
+      [
+        h('div', { class: 'bank-head' }, [
+          h('p', { class: 'line', text: song.title }),
+          h('p', { class: 'small', text: songNumber(loadSongs(), song) }),
+        ]),
+        ...(song.composer ? [h('p', { class: 'small', text: song.composer })] : []),
+        best,
+      ],
+      [
+        h('div', { class: 'panel' }, [
+          h('div', { class: 'panel-group' }, [h('span', { class: 'panel-print', text: 'Hangi el?' }), handTabs]),
+          h('div', { class: 'panel-group' }, [h('span', { class: 'panel-print', text: 'Nasıl çalalım?' }), modeTabs]),
+        ]),
+        h('div', { class: 'start-row' }, [listen, start]),
+      ],
+    ),
+    h('p', { class: 'hint', text: 'Telefonu orgun nota sehpasına koy. Orgda piyano sesini seç; otomatik ritim ve eşlik kapalı olsun.' }),
     error,
     back,
   );

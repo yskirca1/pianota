@@ -2,7 +2,7 @@ import { filterSongs } from '../songs/library';
 import { CATEGORY_LABELS, type Category, type Song } from '../songs/types';
 import type { ProgressStore } from '../practice/progress';
 import { micErrorMessage } from '../audio/mic';
-import { h, show } from './dom';
+import { h, show, orgPanel } from './dom';
 import { starText } from './format';
 
 export type HomeOptions = {
@@ -43,18 +43,19 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
     );
     const songs = filterSongs(o.songs, { category: category === 'all' ? undefined : category, hands });
     if (songs.length === 0) {
-      list.replaceChildren(h('p', { class: 'muted', text: 'Bu kategoride henüz şarkı yok.' }));
+      list.replaceChildren(h('p', { class: 'empty', text: 'Bu seçimde şarkı yok. Başka bir kategori seç.' }));
       return;
     }
     list.replaceChildren(
       ...songs.map((s) =>
         h('button', { class: 'song', onclick: () => o.onSong(s) }, [
+          h('span', { class: 'song-no', text: songNumber(o.songs, s) }),
           h('span', { class: 'song-text' }, [
             h('span', { class: 'song-title', text: s.title }),
             s.composer ? h('span', { class: 'song-composer', text: s.composer }) : null,
           ]),
           h('span', { class: 'song-meta' }, [
-            h('span', { class: 'stars', text: starText(o.progress.bestStars(s.id)) }),
+            stars(o.progress.bestStars(s.id)),
             s.left !== undefined ? h('span', { class: 'badge', text: 'İki el' }) : null,
           ]),
         ]),
@@ -78,11 +79,24 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
   };
 
   render();
+  const count = o.songs.length;
   show(
     root,
-    h('h1', { text: 'Pianota' }),
-    tabs,
-    handTabs,
+    orgPanel(
+      [
+        h('div', { class: 'bank-head' }, [
+          h('p', { class: 'line', text: 'Pianota' }),
+          h('p', { class: 'small', text: `${count} şarkı` }),
+        ]),
+        h('p', { class: 'small', text: 'Bir şarkı seç, ekrandaki tuşlara bakarak çal.' }),
+      ],
+      [
+        h('div', { class: 'panel' }, [
+          h('div', { class: 'panel-group' }, [h('span', { class: 'panel-print', text: 'Kategori' }), tabs]),
+          h('div', { class: 'panel-group' }, [h('span', { class: 'panel-print', text: 'Eller' }), handTabs]),
+        ]),
+      ],
+    ),
     list,
     h('div', { class: 'links' }, [
       micAction('Klavyeyi yeniden tanıt', o.onRecalibrate),
@@ -90,4 +104,13 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
     ]),
     error,
   );
+}
+
+/** The org's song-bank number ("001"), stable: the song's place in the full list. */
+export function songNumber(all: Song[], s: Song): string {
+  return String(all.indexOf(s) + 1).padStart(3, '0');
+}
+
+function stars(n: number): HTMLElement {
+  return h('span', { class: n > 0 ? 'stars' : 'stars none', text: starText(n) });
 }
