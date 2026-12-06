@@ -2,9 +2,11 @@ import type { KeyboardRange } from '../calibrate/range';
 import { keyboardLayout, stripStart, type KeyRect } from './keyboardLayout';
 import { noteNameTr } from '../core/notes';
 
-type Mark = 'target' | 'correct' | 'wrong';
+export type Mark = 'target' | 'correct' | 'wrong' | 'right' | 'left';
 
-const COLORS: Record<Mark, string> = { target: '#f2a900', correct: '#2a9a55', wrong: '#d43a3a' };
+const COLORS: Record<Mark, string> = {
+  target: '#f2a900', correct: '#2a9a55', wrong: '#d43a3a', right: '#2f6fd6', left: '#e07a1f',
+};
 
 function svgKeys(keys: KeyRect[], x0: number, width: number, marks: Map<number, Mark>, labels: boolean): string {
   const h = 100;
@@ -29,11 +31,11 @@ function svgKeys(keys: KeyRect[], x0: number, width: number, marks: Map<number, 
 }
 
 /** Mini map of the whole keyboard on top, a 2-octave strip around the marked keys below. */
-export function renderKeyboard(el: HTMLElement, range: KeyboardRange, marks: Map<number, Mark>): void {
+export function renderKeyboard(el: HTMLElement, range: KeyboardRange, marks: Map<number, Mark>, windowStart?: number): void {
   const keys = keyboardLayout(range.low, range.high);
   const totalWhite = keys.filter((k) => !k.black).length;
   const stripW = Math.min(14, totalWhite);
-  const x0 = stripStart(keys, marks.keys(), stripW);
+  const x0 = windowStart !== undefined && Number.isFinite(windowStart) ? windowStart : stripStart(keys, marks.keys(), stripW);
   el.innerHTML =
     `<div style="height:36px;margin-bottom:10px;opacity:.9">${svgKeys(keys, 0, totalWhite, marks, false)}</div>` +
     `<div style="height:140px;position:relative">${svgKeys(keys, x0, stripW, marks, true)}</div>`;

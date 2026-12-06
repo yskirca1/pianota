@@ -6,10 +6,9 @@ import type { FrameAnalysis } from '../detect/judge';
 import { createJudge, HOP_MS } from '../detect/judgeConfig';
 import { buildTestSequence, type TestItem } from '../testkit/sequence';
 import type { ItemResult } from '../testkit/metrics';
-import { renderKeyboard } from './keyboard';
+import { renderKeyboard, type Mark } from './keyboard';
 import { h, show, orgPanel } from './dom';
 
-type Mark = 'target' | 'correct' | 'wrong';
 
 const ITEM_TIMEOUT_MS = 15000;
 const ADVANCE_MS = 600;
