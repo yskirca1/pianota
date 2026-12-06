@@ -2,7 +2,8 @@ import type { MicHandle } from '../audio/mic';
 import { startLoop } from '../audio/analyzer';
 import type { KeyboardRange } from '../calibrate/range';
 import { OnsetTracker } from '../testkit/latency';
-import { NoteJudge, type FrameAnalysis } from '../detect/judge';
+import type { FrameAnalysis } from '../detect/judge';
+import { createJudge, HOP_MS } from '../detect/judgeConfig';
 import { buildTestSequence, type TestItem } from '../testkit/sequence';
 import type { ItemResult } from '../testkit/metrics';
 import { renderKeyboard } from './keyboard';
@@ -12,8 +13,6 @@ type Mark = 'target' | 'correct' | 'wrong';
 
 const ITEM_TIMEOUT_MS = 15000;
 const ADVANCE_MS = 600;
-/** Analysis cadence: 40 frames/s halves press → green latency vs 50 ms. */
-const HOP_MS = 25;
 const WRONG_SHOW_MS = 1500;
 /** Dead input (RMS exactly 0 or AudioContext not running) for this long pauses the test. */
 const DEAD_INPUT_MS = 1000;
@@ -30,21 +29,7 @@ export function runTest(
 ): void {
   const items: TestItem[] = buildTestSequence(range, seed);
   const shift = range.shift;
-  // Frame counts keep the original durations at the faster 25 ms cadence:
-  // 3 frames = 75 ms stable to accept, 4 = 100 ms release, 12 = 300 ms stable to say "wrong".
-  const judge = new NoteJudge({
-    heardRange: { low: range.low + shift, high: range.high + shift },
-    presentFrames: 3,
-    absentFrames: 4,
-    wrongFrames: 12,
-    // A press must be real: the overall level jumps ≥ 4 dB over its recent maximum
-    // and the note rises ≥ 12 dB over its own quiet level. Room noise, hum and the
-    // previous note fading out never do both.
-    onsetRiseDb: 12,
-    levelRiseDb: 4,
-    // Single notes: the pitch detector decides (a wrong key reads as that key).
-    pitchDecides: true,
-  });
+  const judge = createJudge(range);
   const onsets = new OnsetTracker();
   const latencies: number[] = [];
   let computeSum = 0;
