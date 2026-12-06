@@ -14,9 +14,9 @@ describe('format', () => {
   });
 
   it('octaveHint compares the heard pitch with the same-class target', () => {
-    expect(octaveHint(72, [60])).toBe('Bir oktav yukarı çaldın');
-    expect(octaveHint(48, [60])).toBe('Bir oktav aşağı çaldın');
-    expect(octaveHint(48, [64, 60])).toBe('Bir oktav aşağı çaldın');
+    expect(octaveHint(72, [60])).toBe('Bir üst tuş grubunda çaldın');
+    expect(octaveHint(48, [60])).toBe('Bir alt tuş grubunda çaldın');
+    expect(octaveHint(48, [64, 60])).toBe('Bir alt tuş grubunda çaldın');
     expect(octaveHint(60, [60])).toBeNull();
     expect(octaveHint(61, [60])).toBeNull();
     expect(octaveHint(null, [60])).toBeNull();

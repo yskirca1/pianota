@@ -60,6 +60,8 @@ p { margin: 0; }
 .lcd .status.error { color: #7a1010; }
 .lcd .status.error::before { content: '✗ '; }
 .keys { border-top: 4px solid var(--felt); border-radius: 2px; }
+.keys .kb-map { height: 36px; margin-bottom: 10px; opacity: .9; }
+.keys .kb-strip { height: 140px; position: relative; }
 
 /* ---- Controls ---- */
 button {
@@ -119,5 +121,18 @@ canvas.lanes { display: block; width: 100%; height: 45vh; background: #1d1f23; b
 /* ---- Result ---- */
 .lcd .stars-big { letter-spacing: 6px; }
 .lcd .center { text-align: center; }
+
+/* Landscape phone: shorter lanes and keys so the strip and Bitir stay on screen. */
+@media (orientation: landscape) {
+  canvas.lanes { height: 30vh; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .screen { padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .org.practice .lcd { padding: 4px 10px; gap: 0; }
+  .org.practice .lcd .status { font-size: 18px; }
+  .org.practice .keys .kb-map { display: none; }
+  .org.practice .keys .kb-strip { height: 96px; }
+  .org.practice ~ button { min-height: 44px; padding: 6px 16px; }
+}
 
 @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }

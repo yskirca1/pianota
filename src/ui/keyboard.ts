@@ -37,6 +37,6 @@ export function renderKeyboard(el: HTMLElement, range: KeyboardRange, marks: Map
   const stripW = Math.min(14, totalWhite);
   const x0 = windowStart !== undefined && Number.isFinite(windowStart) ? windowStart : stripStart(keys, marks.keys(), stripW);
   el.innerHTML =
-    `<div style="height:36px;margin-bottom:10px;opacity:.9">${svgKeys(keys, 0, totalWhite, marks, false)}</div>` +
-    `<div style="height:140px;position:relative">${svgKeys(keys, x0, stripW, marks, true)}</div>`;
+    `<div class="kb-map">${svgKeys(keys, 0, totalWhite, marks, false)}</div>` +
+    `<div class="kb-strip">${svgKeys(keys, x0, stripW, marks, true)}</div>`;
 }

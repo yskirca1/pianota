@@ -17,5 +17,5 @@ export function octaveHint(heard: number | null, targets: number[]): string | nu
   if (heard === null) return null;
   const t = targets.find((m) => m !== heard && (((heard - m) % 12) + 12) % 12 === 0);
   if (t === undefined) return null;
-  return heard > t ? 'Bir oktav yukarı çaldın' : 'Bir oktav aşağı çaldın';
+  return heard > t ? 'Bir üst tuş grubunda çaldın' : 'Bir alt tuş grubunda çaldın';
 }
