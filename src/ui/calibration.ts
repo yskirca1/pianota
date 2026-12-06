@@ -3,20 +3,39 @@ import { startLoop } from '../audio/analyzer';
 import type { Calibration } from '../app/calibrationStore';
 import { manualRange, rangeFromCalibration } from '../calibrate/range';
 import { StableNote, ReleaseWait } from '../calibrate/stable';
+import { offerManual, MANUAL_AFTER_MS } from '../calibrate/manualOffer';
 import { noteLabelTr } from '../core/notes';
 import { h, show, orgPanel } from './dom';
 
 type Done = (c: Calibration) => void;
+type Flow = { root: HTMLElement; mic: MicHandle; onDone: Done; onCancel?: () => void };
 
-/** Failed calibrations before the manual keyboard-size choice is offered. */
-const MANUAL_AFTER_FAILURES = 2;
-
-/** Keyboard calibration flow (leftmost/rightmost key, retry, manual size); calls `onDone` at the end. */
-export function runCalibration(root: HTMLElement, mic: MicHandle, onDone: Done): void {
-  showCalibrate(root, mic, onDone);
+/**
+ * Keyboard calibration flow (leftmost/rightmost key, retry, manual size); calls `onDone`
+ * at the end, or `onCancel` when the user taps Vazgeç (shown on every screen if given).
+ */
+export function runCalibration(root: HTMLElement, mic: MicHandle, onDone: Done, onCancel?: () => void): void {
+  showCalibrate({ root, mic, onDone, onCancel });
 }
 
-function showCalibrate(root: HTMLElement, mic: MicHandle, onDone: Done, failures = 0): void {
+/** The Vazgeç button; `before` runs first (e.g. stopping the mic loop). */
+function cancelNodes(f: Flow, before?: () => void): Node[] {
+  if (!f.onCancel) return [];
+  const cancel = f.onCancel;
+  return [
+    h('button', {
+      class: 'secondary',
+      text: 'Vazgeç',
+      onclick: () => {
+        before?.();
+        cancel();
+      },
+    }),
+  ];
+}
+
+function showCalibrate(f: Flow, failures = 0): void {
+  const { root, mic } = f;
   void mic.ctx.resume(); // may be suspended (created outside the gesture, or after background)
   const prompt = h('p', { class: 'prompt' });
   const heard = h('p', { class: 'big', text: '–' });
@@ -24,23 +43,24 @@ function showCalibrate(root: HTMLElement, mic: MicHandle, onDone: Done, failures
   const setPrompt = (side: 'soldaki' | 'sağdaki') =>
     (prompt.innerHTML = `Orgun <strong>en ${side}</strong> tuşuna bas ve bırak.`);
   setPrompt('soldaki');
-  const manual =
-    failures >= MANUAL_AFTER_FAILURES
-      ? h('button', {
-          class: 'secondary',
-          text: 'Klavyeyi elle seç',
-          onclick: () => {
-            cleanup();
-            showManualChoice(root, mic, onDone, failures);
-          },
-        })
-      : null;
+  const manual = h('button', {
+    class: 'secondary',
+    text: 'Klavyeyi elle seç',
+    onclick: () => {
+      cleanup();
+      showManualChoice(f, failures);
+    },
+  });
+  // Offered after two failed attempts, or after 20 s on this attempt without a result.
+  manual.hidden = !offerManual(failures, 0);
+  const manualTimer = manual.hidden ? setTimeout(() => (manual.hidden = false), MANUAL_AFTER_MS) : undefined;
   show(
     root,
     h('h1', { text: 'Klavyeyi tanıyalım' }),
     prompt,
     orgPanel([h('p', { class: 'small', text: 'Duyulan nota' }), heard, info]),
-    ...(manual ? [manual] : []),
+    manual,
+    ...cancelNodes(f, () => cleanup()),
   );
 
   const stable = new StableNote(6, 0.9);
@@ -53,8 +73,8 @@ function showCalibrate(root: HTMLElement, mic: MicHandle, onDone: Done, failures
   };
   document.addEventListener('visibilitychange', onVisibility);
 
-  const stop = startLoop(mic.analyser, () => [], (f) => {
-    const d = f.dominant;
+  const stop = startLoop(mic.analyser, () => [], (fr) => {
+    const d = fr.dominant;
     heard.textContent = d && d.clarity >= 0.9 ? noteLabelTr(d.midi) : '–';
     if (phase === 'release') {
       // Released once the accepted pitch is gone (not only on full silence,
@@ -77,23 +97,18 @@ function showCalibrate(root: HTMLElement, mic: MicHandle, onDone: Done, failures
       return;
     }
     cleanup();
-    finishCalibration(root, mic, onDone, low, midi, failures);
+    finishCalibration(f, low, midi, failures);
   });
 
   function cleanup(): void {
     stop();
+    clearTimeout(manualTimer);
     document.removeEventListener('visibilitychange', onVisibility);
   }
 }
 
-function finishCalibration(
-  root: HTMLElement,
-  mic: MicHandle,
-  onDone: Done,
-  heardLow: number,
-  heardHigh: number,
-  failures: number,
-): void {
+function finishCalibration(f: Flow, heardLow: number, heardHigh: number, failures: number): void {
+  const { root, onDone } = f;
   const r = rangeFromCalibration(heardLow, heardHigh);
   const heardText = `Duyulan en sol: ${noteLabelTr(heardLow)}, en sağ: ${noteLabelTr(heardHigh)}`;
   if ('error' in r) {
@@ -105,8 +120,9 @@ function finishCalibration(
         h('p', { class: 'line', text: 'Tuşlar tam algılanamadı.' }),
         h('p', { class: 'small', text: heardText }),
       ]),
-      h('button', { class: 'primary', text: 'Tekrar dene', onclick: () => showCalibrate(root, mic, onDone, failed) }),
-      ...(failed >= MANUAL_AFTER_FAILURES ? manualChoiceNodes(root, onDone) : []),
+      h('button', { class: 'primary', text: 'Tekrar dene', onclick: () => showCalibrate(f, failed) }),
+      ...(offerManual(failed, 0) ? manualChoiceNodes(f) : []),
+      ...cancelNodes(f),
     );
     return;
   }
@@ -119,12 +135,13 @@ function finishCalibration(
       h('p', { class: 'small', text: heardText }),
     ]),
     h('button', { class: 'primary', text: 'Devam', onclick: () => onDone(calib) }),
-    h('button', { class: 'secondary', text: 'Tekrar dene', onclick: () => showCalibrate(root, mic, onDone, failures) }),
+    h('button', { class: 'secondary', text: 'Tekrar dene', onclick: () => showCalibrate(f, failures) }),
+    ...cancelNodes(f),
   );
 }
 
 /** Buttons for choosing the keyboard size by hand (no octave shift). */
-function manualChoiceNodes(root: HTMLElement, onDone: Done): Node[] {
+function manualChoiceNodes(f: Flow): Node[] {
   const sizes = [49, 61, 76, 88] as const;
   return [
     h('p', { class: 'prompt', text: 'Ya da orgun kaç tuşlu olduğunu seç:' }),
@@ -132,17 +149,18 @@ function manualChoiceNodes(root: HTMLElement, onDone: Done): Node[] {
       h('button', {
         class: 'secondary',
         text: `${n} tuş`,
-        onclick: () => onDone({ range: manualRange(n), heardLow: null, heardHigh: null, manual: true }),
+        onclick: () => f.onDone({ range: manualRange(n), heardLow: null, heardHigh: null, manual: true }),
       }),
     ),
   ];
 }
 
-function showManualChoice(root: HTMLElement, mic: MicHandle, onDone: Done, failures: number): void {
+function showManualChoice(f: Flow, failures: number): void {
   show(
-    root,
+    f.root,
     h('h1', { text: 'Klavyeyi tanıyalım' }),
-    h('button', { class: 'primary', text: 'Tekrar dene', onclick: () => showCalibrate(root, mic, onDone, failures) }),
-    ...manualChoiceNodes(root, onDone),
+    h('button', { class: 'primary', text: 'Tekrar dene', onclick: () => showCalibrate(f, failures) }),
+    ...manualChoiceNodes(f),
+    ...cancelNodes(f),
   );
 }

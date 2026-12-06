@@ -61,14 +61,24 @@ async function getMic(): Promise<MicHandle> {
   return mic;
 }
 
-/** Saved calibration, or runs calibration first (and saves it). */
-function withCalibration(root: HTMLElement, m: MicHandle, then: (c: Calibration) => void): void {
+/** Saved calibration, or runs calibration first (and saves it); `onCancel` if the user backs out. */
+function withCalibration(
+  root: HTMLElement,
+  m: MicHandle,
+  then: (c: Calibration) => void,
+  onCancel: () => void,
+): void {
   const saved = loadCalibration(localStorage);
   if (saved) return then(saved);
-  runCalibration(root, m, (c) => {
-    saveCalibration(localStorage, c);
-    then(c);
-  });
+  runCalibration(
+    root,
+    m,
+    (c) => {
+      saveCalibration(localStorage, c);
+      then(c);
+    },
+    onCancel,
+  );
 }
 
 // ---- Screens ----
@@ -87,14 +97,19 @@ function goHome(root: HTMLElement): void {
     onSong: (song) => goSong(root, song),
     onRecalibrate: async () => {
       const m = await getMic();
-      runCalibration(root, m, (c) => {
-        saveCalibration(localStorage, c);
-        goHome(root);
-      });
+      runCalibration(
+        root,
+        m,
+        (c) => {
+          saveCalibration(localStorage, c);
+          goHome(root);
+        },
+        () => goHome(root),
+      );
     },
     onMicTest: async () => {
       const m = await getMic();
-      withCalibration(root, m, (c) => startTest(root, m, c));
+      withCalibration(root, m, (c) => startTest(root, m, c), () => goHome(root));
     },
   });
 }
@@ -106,7 +121,12 @@ function goSong(root: HTMLElement, song: Song, initial?: SongChoice): void {
     onBack: () => goHome(root),
     onStart: async (choice) => {
       const m = await getMic();
-      withCalibration(root, m, (c) => goPractice(root, m, c, song, choice));
+      withCalibration(
+        root,
+        m,
+        (c) => goPractice(root, m, c, song, choice),
+        () => goSong(root, song, choice),
+      );
     },
   });
 }
