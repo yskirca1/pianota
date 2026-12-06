@@ -7,6 +7,11 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Pianota" />
     <meta name="robots" content="noindex, nofollow" />
+    <script>
+      // The microphone needs HTTPS: move a plain-http visit (not local dev) to https.
+      if (location.protocol === 'http:' && !/^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname))
+        location.replace('https:' + location.href.slice(5));
+    </script>
     <link rel="manifest" href="manifest.webmanifest" />
     <title>Pianota</title>
   </head>
