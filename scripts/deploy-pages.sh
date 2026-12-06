@@ -21,7 +21,8 @@ else
   git worktree add -q --detach "$tmp"
   git -C "$tmp" checkout -q --orphan gh-pages
 fi
-git -C "$tmp" rm -rq --ignore-unmatch . >/dev/null
+git -C "$tmp" rm -rqf --ignore-unmatch . >/dev/null
+git -C "$tmp" clean -fdxq
 cp -R dist/. "$tmp"/
 git -C "$tmp" add -A
 git -C "$tmp" commit -qm "deploy: $rev" || echo "nothing changed"
