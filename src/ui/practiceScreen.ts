@@ -1,0 +1,187 @@
+import type { MicHandle } from '../audio/mic';
+import { startLoop } from '../audio/analyzer';
+import type { KeyboardRange } from '../calibrate/range';
+import type { FrameAnalysis } from '../detect/judge';
+import { createJudge, HOP_MS } from '../detect/judgeConfig';
+import type { Hands, Song } from '../songs/types';
+import { buildSteps } from '../practice/steps';
+import { PracticeSession, type Mode, type SessionResult } from '../practice/session';
+import { keyboardLayout, stripStart } from './keyboardLayout';
+import { songWindow, layoutBars, drawBars } from './noteLanes';
+import { renderKeyboard, type Mark } from './keyboard';
+import { h, show, orgPanel } from './dom';
+import { octaveHint } from './format';
+
+const VIEW_BEATS = 4;
+const CORRECT_SHOW_MS = 600;
+const HINT_SHOW_MS = 1500;
+const WRONG_SHOW_MS = 1000;
+/** Clarity above which a dominant pitch counts as clearly heard (same as the judge). */
+const CLEAR = 0.9;
+
+export type PracticeOptions = {
+  song: Song;
+  hands: Hands;
+  mode: Mode;
+  mic: MicHandle;
+  range: KeyboardRange;
+  onFinish: (result: SessionResult) => void;
+  onQuit: () => void;
+};
+
+/** Falling notes + keyboard + LCD; listens through the mic and drives a PracticeSession. */
+export function runPractice(root: HTMLElement, o: PracticeOptions): void {
+  const { song, mic, range } = o;
+  const shift = range.shift;
+  const steps = buildSteps(song, o.hands);
+  const keys = keyboardLayout(range.low, range.high);
+  const stripW = Math.min(14, keys.filter((k) => !k.black).length);
+  const fixedX0 = songWindow(keys, steps, stripW);
+  const judge = createJudge(range);
+  const session = new PracticeSession(steps, o.mode, song.bpm, performance.now());
+
+  const progress = h('span');
+  const status = h('p', { class: 'status' });
+  const resume = h('button', { class: 'primary', text: 'Devam' });
+  resume.hidden = true;
+  const canvas = h('canvas', { class: 'lanes' });
+  const kb = h('div', { class: 'keys' });
+  const quit = h('button', { class: 'secondary', text: 'Bitir' });
+  const panel = orgPanel(
+    [h('p', { class: 'row' }, [h('span', { class: 'title', text: song.title }), progress]), status, resume],
+    [canvas, kb],
+  );
+  panel.classList.add('practice');
+  show(root, panel, quit);
+
+  let phase: 'running' | 'paused' | 'done' = 'running';
+  let currentIndex = -1;
+  let x0 = Number.isFinite(fixedX0) ? fixedX0 : 0;
+  let heardTarget: number[] = [];
+  let lastHeard: number | null = null;
+  let stopLoop: (() => void) | null = null;
+  let raf = 0;
+  let statusTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function setStatus(text: string, kind: '' | 'ok' | 'error', ms: number): void {
+    clearTimeout(statusTimer);
+    status.textContent = text;
+    status.className = kind ? `status ${kind}` : 'status';
+    if (ms > 0) {
+      statusTimer = setTimeout(() => {
+        status.textContent = '';
+        status.className = 'status';
+      }, ms);
+    }
+  }
+
+  /** Points the judge, keyboard and counter at the session's active step when it changed. */
+  function syncTarget(index: number, force = false): void {
+    if (index === currentIndex && !force) return;
+    currentIndex = index;
+    progress.textContent = `${Math.min(index + 1, steps.length)} / ${steps.length}`;
+    const t = session.target();
+    if (!t) {
+      heardTarget = [];
+      return;
+    }
+    heardTarget = t.notes.map((n) => n + shift);
+    judge.setTarget(heardTarget, t.previous.map((n) => n + shift));
+    const notes = steps[index].notes;
+    if (!Number.isFinite(fixedX0)) x0 = stripStart(keys, notes.map((n) => n.midi), stripW);
+    const marks = new Map<number, Mark>(notes.map((n) => [n.midi, n.hand]));
+    renderKeyboard(kb, range, marks, x0);
+  }
+
+  function onFrame(f: FrameAnalysis): void {
+    if (phase !== 'running') return;
+    const now = f.timeMs;
+    if (f.dominant && f.dominant.clarity >= CLEAR) lastHeard = f.dominant.midi;
+    // Rhythm: flush steps whose window has passed before judging this frame.
+    let view = session.tick(now);
+    syncTarget(view.index);
+    if (view.finished) return finish();
+    const r = judge.push(f);
+    if (r.verdict === 'wrong') {
+      session.onWrong();
+      setStatus('Yanlış', 'error', WRONG_SHOW_MS);
+      return;
+    }
+    if (r.verdict !== 'correct') return;
+    const target = heardTarget;
+    session.onCorrect(now);
+    view = session.tick(now);
+    // Rhythm mode ignores a press outside the window; the judge keeps it until the window opens.
+    if (view.index === currentIndex) return;
+    const hint = r.octaveOff ? octaveHint(lastHeard, target) : null;
+    if (hint) setStatus(hint, 'ok', HINT_SHOW_MS);
+    else setStatus('Doğru!', 'ok', CORRECT_SHOW_MS);
+    syncTarget(view.index);
+    if (view.finished) finish();
+  }
+
+  function draw(): void {
+    if (phase !== 'running') return;
+    const view = session.tick(performance.now());
+    syncTarget(view.index);
+    if (view.finished) return finish();
+    drawBars(canvas, layoutBars(steps, view.states, keys, x0, stripW, view.beat, VIEW_BEATS, canvas.clientHeight));
+    raf = requestAnimationFrame(draw);
+  }
+
+  function startRunning(): void {
+    phase = 'running';
+    void mic.ctx.resume();
+    stopLoop = startLoop(mic.analyser, () => heardTarget, onFrame, HOP_MS);
+    raf = requestAnimationFrame(draw);
+  }
+
+  function stopRunning(): void {
+    stopLoop?.();
+    stopLoop = null;
+    cancelAnimationFrame(raf);
+    clearTimeout(statusTimer);
+  }
+
+  function pause(): void {
+    if (phase !== 'running') return;
+    phase = 'paused';
+    stopRunning();
+    session.pause(performance.now());
+    setStatus('Durdu. Hazır olunca Devam’a dokun.', '', 0);
+    resume.hidden = false;
+  }
+
+  function leave(): void {
+    phase = 'done';
+    stopRunning();
+    document.removeEventListener('visibilitychange', onVisibility);
+  }
+
+  function finish(): void {
+    if (phase === 'done') return;
+    leave();
+    o.onFinish(session.result());
+  }
+
+  function onVisibility(): void {
+    if (document.visibilityState === 'hidden') pause();
+  }
+
+  resume.addEventListener('click', () => {
+    if (phase !== 'paused') return;
+    resume.hidden = true;
+    setStatus('', '', 0);
+    session.resume(performance.now());
+    syncTarget(session.tick(performance.now()).index, true); // fresh judge state after the break
+    startRunning();
+  });
+  quit.addEventListener('click', () => {
+    leave();
+    o.onQuit();
+  });
+  document.addEventListener('visibilitychange', onVisibility);
+
+  syncTarget(0);
+  startRunning();
+}

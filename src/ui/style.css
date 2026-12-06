@@ -84,4 +84,40 @@ textarea.result {
   -webkit-user-select: text; user-select: text;
 }
 
+/* ---- Home: tabs, song list, links ---- */
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+button.tab {
+  min-height: 44px; padding: 8px 14px; font-size: 16px;
+  background: transparent; color: var(--body); border: 2px solid #c7cacf;
+}
+button.tab.on { background: var(--body); color: #fff; border-color: var(--body); }
+.label { font-weight: 700; font-size: 16px; color: var(--muted); margin-top: 4px; }
+.songs { display: flex; flex-direction: column; gap: 10px; }
+button.song {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left;
+  background: #fff; color: var(--ink); border: 2px solid #c7cacf; padding: 12px 16px;
+}
+.song-text { display: flex; flex-direction: column; min-width: 0; }
+.song-title { font-size: 19px; }
+.song-composer { font-size: 15px; font-weight: 400; color: var(--muted); }
+.song-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+.stars { color: var(--lit); font-size: 20px; letter-spacing: 2px; }
+.badge { font-size: 13px; padding: 2px 8px; border-radius: 999px; background: var(--body); color: #fff; }
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 8px; }
+button.link {
+  min-height: 44px; padding: 6px 4px; background: none; border: none;
+  color: var(--muted); font-size: 16px; font-weight: 400; text-decoration: underline;
+}
+
+/* ---- Practice: compact LCD, falling notes above the keys ---- */
+.org.practice { gap: 8px; padding: 10px; }
+.org.practice .lcd { min-height: 0; padding: 8px 12px; }
+.org.practice .lcd .status { font-size: 22px; }
+.lcd .row .title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+canvas.lanes { display: block; width: 100%; height: 45vh; background: #1d1f23; border-radius: 6px; }
+
+/* ---- Result ---- */
+.lcd .stars-big { letter-spacing: 6px; }
+.lcd .center { text-align: center; }
+
 @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }

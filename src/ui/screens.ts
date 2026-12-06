@@ -1,9 +1,16 @@
-import { startMic, micErrorMessage, type MicHandle } from '../audio/mic';
-import { saveCalibration, type Calibration } from '../app/calibrationStore';
+import { startMic, type MicHandle } from '../audio/mic';
+import { saveCalibration, loadCalibration, type Calibration } from '../app/calibrationStore';
+import { loadSongs } from '../songs/library';
+import type { Song } from '../songs/types';
+import { ProgressStore } from '../practice/progress';
 import { summarize, summaryText, type ItemResult } from '../testkit/metrics';
 import { h, show, orgPanel } from './dom';
 import { runCalibration } from './calibration';
 import { runTest, type TestDiagnostics } from './testScreen';
+import { showHome } from './home';
+import { showSong, type SongChoice } from './songScreen';
+import { runPractice } from './practiceScreen';
+import { showResult } from './resultScreen';
 
 /** Result texts of the runs in this page session (not persisted). */
 const pastRuns: string[] = [];
@@ -29,46 +36,96 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && wakeWanted) void requestWakeLock();
 });
 
-// ---- Screens ----
+// ---- One microphone for the whole app session ----
 
-export function startApp(root: HTMLElement): void {
-  showStart(root);
+let mic: MicHandle | null = null;
+
+/**
+ * Returns the app's microphone, starting it on first use. When called from a tap
+ * handler before any other await, getUserMedia runs inside the user gesture (iOS).
+ */
+async function getMic(): Promise<MicHandle> {
+  if (!mic) {
+    mic = await startMic();
+    // startMic creates the AudioContext only after getUserMedia resolves, i.e.
+    // outside the tap's user gesture; it calls ctx.resume() itself, and the
+    // screens resume it again when needed.
+    void requestWakeLock();
+  }
+  return mic;
 }
 
-function showStart(root: HTMLElement): void {
-  const error = h('p', { class: 'error' });
-  const button = h('button', { class: 'primary', text: 'Başla' });
-  button.addEventListener('click', async () => {
-    button.disabled = true;
-    error.textContent = '';
-    let mic: MicHandle;
-    try {
-      // startMic creates the AudioContext only after getUserMedia resolves, i.e.
-      // outside this tap's user gesture; it calls ctx.resume() itself, and the
-      // calibration and test screens resume it again when needed.
-      mic = await startMic();
-    } catch (err) {
-      error.textContent = micErrorMessage(err);
-      button.disabled = false;
-      return;
-    }
-    void requestWakeLock();
-    runCalibration(root, mic, (c) => {
-      saveCalibration(localStorage, c);
-      startTest(root, mic, c);
-    });
+/** Saved calibration, or runs calibration first (and saves it). */
+function withCalibration(root: HTMLElement, m: MicHandle, then: (c: Calibration) => void): void {
+  const saved = loadCalibration(localStorage);
+  if (saved) return then(saved);
+  runCalibration(root, m, (c) => {
+    saveCalibration(localStorage, c);
+    then(c);
   });
-  show(
-    root,
-    h('h1', { text: 'Pianota' }),
-    orgPanel([
-      h('p', { class: 'line', text: 'Mikrofon testi' }),
-      h('p', { class: 'small', text: 'Telefon orgu dinleyip doğru tuşa basıp basmadığını söyleyecek.' }),
-    ]),
-    h('p', { text: 'Telefonu orgun nota sehpasına koy. Orgda piyano sesini seç; otomatik ritim ve eşlik kapalı olsun.' }),
-    button,
-    error,
-  );
+}
+
+// ---- Screens ----
+
+const songs = loadSongs();
+const progress = new ProgressStore(localStorage);
+
+export function startApp(root: HTMLElement): void {
+  goHome(root);
+}
+
+function goHome(root: HTMLElement): void {
+  showHome(root, {
+    songs,
+    progress,
+    onSong: (song) => goSong(root, song),
+    onRecalibrate: async () => {
+      const m = await getMic();
+      runCalibration(root, m, (c) => {
+        saveCalibration(localStorage, c);
+        goHome(root);
+      });
+    },
+    onMicTest: async () => {
+      const m = await getMic();
+      withCalibration(root, m, (c) => startTest(root, m, c));
+    },
+  });
+}
+
+function goSong(root: HTMLElement, song: Song, initial?: SongChoice): void {
+  showSong(root, song, {
+    progress,
+    initial,
+    onBack: () => goHome(root),
+    onStart: async (choice) => {
+      const m = await getMic();
+      withCalibration(root, m, (c) => goPractice(root, m, c, song, choice));
+    },
+  });
+}
+
+function goPractice(root: HTMLElement, m: MicHandle, calib: Calibration, song: Song, choice: SongChoice): void {
+  runPractice(root, {
+    song,
+    hands: choice.hands,
+    mode: choice.mode,
+    mic: m,
+    range: calib.range,
+    onQuit: () => goHome(root),
+    onFinish: (result) => {
+      const before = progress.get(song.id, choice.hands, choice.mode);
+      const { improved } = progress.record(song.id, choice.hands, choice.mode, result);
+      showResult(root, {
+        song,
+        result,
+        // A first play only counts as a record if it earned at least one star.
+        record: improved && (before !== null || result.stars > 0),
+        onReplay: () => goPractice(root, m, calib, song, choice),
+        onList: () => goHome(root),
+      });
+    },
+  });
 }
 
 function startTest(root: HTMLElement, mic: MicHandle, calib: Calibration): void {
@@ -127,5 +184,6 @@ function showSummary(
     h('button', { class: 'primary', text: 'Sonuçları kopyala', onclick: () => void copy() }),
     copyInfo,
     h('button', { class: 'secondary', text: 'Tekrar test et', onclick: () => startTest(root, mic, calib) }),
+    h('button', { class: 'secondary', text: 'Ana ekrana dön', onclick: () => goHome(root) }),
   );
 }
