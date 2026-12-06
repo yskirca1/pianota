@@ -9,7 +9,7 @@ import { PracticeSession, type Mode, type SessionResult } from '../practice/sess
 import { keyboardLayout, stripStart } from './keyboardLayout';
 import { songWindow, layoutBars, drawBars } from './noteLanes';
 import { renderKeyboard, type Mark } from './keyboard';
-import { h, show, orgPanel } from './dom';
+import { h, show } from './dom';
 import { octaveHint } from './format';
 import { rhythmPressAction } from '../practice/rhythm';
 import { DeadInputWatch, DEAD_INPUT_TEXT } from '../audio/deadInput';
@@ -52,14 +52,18 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
   // Wait mode only: step back (a step was accepted by mistake) or skip a step.
   const prev = h('button', { class: 'secondary', text: '◀ Önceki' });
   const next = h('button', { class: 'secondary', text: 'Sonraki ▶' });
-  // One row (◀ Önceki | Bitir | Sonraki ▶) so everything stays on screen in landscape too.
-  const nav = o.mode === 'wait' ? h('div', { class: 'nav' }, [prev, quit, next]) : null;
-  const panel = orgPanel(
-    [h('p', { class: 'row' }, [h('span', { class: 'title', text: song.title }), progress]), status, resume],
-    [canvas, kb],
-  );
-  panel.classList.add('practice');
-  show(root, panel, nav ?? quit);
+  // Controls: ◀ Önceki | Bitir | Sonraki ▶ in wait mode, just Bitir in rhythm mode.
+  const nav = h('div', { class: 'nav' }, o.mode === 'wait' ? [prev, quit, next] : [quit]);
+  const lcd = h('div', { class: 'lcd' }, [
+    h('p', { class: 'row' }, [h('span', { class: 'title', text: song.title }), progress]),
+    status,
+    resume,
+  ]);
+  // The whole screen is one org that fills the phone: portrait stacks LCD / falling
+  // notes / keys / controls; landscape puts LCD + controls (side) left of notes + keys.
+  const panel = h('div', { class: 'org practice' }, [h('div', { class: 'side' }, [lcd, nav]), canvas, kb]);
+  show(root, panel);
+  root.querySelector('main')?.classList.add('practice-screen');
 
   let phase: 'running' | 'paused' | 'done' = 'running';
   let currentIndex = -1;

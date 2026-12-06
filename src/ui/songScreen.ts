@@ -79,8 +79,8 @@ export function showSong(root: HTMLElement, song: Song, o: SongOptions): void {
   });
 
   const back = h('button', {
-    class: 'secondary',
-    text: 'Şarkı listesi',
+    class: 'back',
+    text: '‹ Şarkılar',
     onclick: () => {
       stopPlaying();
       o.onBack();
@@ -88,9 +88,7 @@ export function showSong(root: HTMLElement, song: Song, o: SongOptions): void {
   });
 
   render();
-  show(
-    root,
-    orgPanel(
+  const org = orgPanel(
       [
         h('div', { class: 'bank-head' }, [
           h('p', { class: 'line', text: song.title }),
@@ -106,9 +104,13 @@ export function showSong(root: HTMLElement, song: Song, o: SongOptions): void {
         ]),
         h('div', { class: 'start-row' }, [listen, start]),
       ],
-    ),
+  );
+  org.classList.add('song-org'); // landscape: LCD left, choices + start right
+  show(
+    root,
+    back,
+    org,
     h('p', { class: 'hint', text: 'Telefonu orgun nota sehpasına koy. Orgda piyano sesini seç; otomatik ritim ve eşlik kapalı olsun.' }),
     error,
-    back,
   );
 }

@@ -23,7 +23,7 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
   const present = new Set(o.songs.map((s) => s.category));
   if (category !== 'all' && !present.has(category)) category = 'all';
 
-  const tabs = h('div', { class: 'tabs' });
+  const tabs = h('div', { class: 'tabs scroll' }); // one row that scrolls sideways
   const handTabs = h('div', { class: 'tabs' });
   const list = h('div', { class: 'songs' });
   const error = h('p', { class: 'error' });
