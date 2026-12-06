@@ -32,10 +32,14 @@ export function scheduleTones(steps: Step[], bpm: number): Tone[] {
   return planTones(steps, bpm).map(({ at, dur, freq }) => ({ at, dur, freq }));
 }
 
+/** Son sesin bitmesinden sonra da bekleme payı; onended hiç gelmezse yedek zamanlayıcı. */
+const FALLBACK_MS = 2000;
+
 /**
  * Şarkıyı kullanıcı dokunuşunda hoparlörden çalar. Kendi AudioContext'ini açar
- * (mikrofon bağlamından bağımsız). Dönen fonksiyon çalmayı durdurur ve bağlamı kapatır;
- * durdurma durumunda onEnd çağrılmaz.
+ * (mikrofon bağlamından bağımsız). Doğal bitişte bağlam kapatılır ve onEnd bir kez
+ * çağrılır. Dönen fonksiyon çalmayı erken durdurur, bağlamı kapatır ve onEnd çağırmaz;
+ * bitişten sonra veya tekrar çağrılınca no-op'tur.
  */
 export function playSteps(steps: Step[], bpm: number, onEnd: () => void): () => void {
   const Ctor: typeof AudioContext =
@@ -46,32 +50,37 @@ export function playSteps(steps: Step[], bpm: number, onEnd: () => void): () => 
   const t0 = ctx.currentTime + START_DELAY;
   const oscillators: OscillatorNode[] = [];
   let lastEnd = 0;
+  let lastOsc: OscillatorNode | null = null;
 
   for (const tone of planTones(steps, bpm)) {
     const start = t0 + tone.at;
-    const end = start + tone.dur;
+    const end = start + tone.dur + RELEASE;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(tone.freq, start);
     gain.gain.setValueAtTime(0, start);
     gain.gain.linearRampToValueAtTime(tone.gain, start + ATTACK);
-    gain.gain.setValueAtTime(tone.gain, end);
-    gain.gain.linearRampToValueAtTime(0, end + RELEASE);
+    gain.gain.setValueAtTime(tone.gain, start + tone.dur);
+    gain.gain.linearRampToValueAtTime(0, start + tone.dur + RELEASE);
     osc.connect(gain).connect(ctx.destination);
     osc.start(start);
-    osc.stop(end + RELEASE);
+    osc.stop(end);
     oscillators.push(osc);
-    lastEnd = Math.max(lastEnd, end + RELEASE);
+    if (end >= lastEnd) {
+      lastEnd = end;
+      lastOsc = osc;
+    }
   }
 
-  const endTimer = setTimeout(onEnd, Math.max(0, (lastEnd - ctx.currentTime) * 1000));
-  let stopped = false;
+  let done = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  return () => {
-    if (stopped) return;
-    stopped = true;
-    clearTimeout(endTimer);
+  /** Tek seferlik temizlik: zamanlayıcıyı, osilatörleri ve bağlamı kapatır. */
+  const teardown = (): boolean => {
+    if (done) return false;
+    done = true;
+    if (timer !== undefined) clearTimeout(timer);
     for (const osc of oscillators) {
       try {
         osc.stop();
@@ -80,5 +89,18 @@ export function playSteps(steps: Step[], bpm: number, onEnd: () => void): () => 
       }
     }
     void ctx.close();
+    return true;
+  };
+
+  const finish = () => {
+    if (teardown()) onEnd();
+  };
+
+  if (lastOsc) lastOsc.onended = finish;
+  const remainingMs = Math.max(0, (lastEnd - ctx.currentTime) * 1000);
+  timer = setTimeout(finish, remainingMs + FALLBACK_MS);
+
+  return () => {
+    teardown();
   };
 }
