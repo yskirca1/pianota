@@ -11,6 +11,7 @@ import { songWindow, layoutBars, drawBars } from './noteLanes';
 import { renderKeyboard, type Mark } from './keyboard';
 import { h, show, orgPanel } from './dom';
 import { octaveHint } from './format';
+import { rhythmPressAction } from '../practice/rhythm';
 
 const VIEW_BEATS = 4;
 const CORRECT_SHOW_MS = 600;
@@ -79,6 +80,7 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
   function syncTarget(index: number, force = false): void {
     if (index === currentIndex && !force) return;
     currentIndex = index;
+    lastHeard = null; // an octave hint only uses pitches heard for this step
     progress.textContent = `${Math.min(index + 1, steps.length)} / ${steps.length}`;
     const t = session.target();
     if (!t) {
@@ -96,11 +98,11 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
   function onFrame(f: FrameAnalysis): void {
     if (phase !== 'running') return;
     const now = f.timeMs;
-    if (f.dominant && f.dominant.clarity >= CLEAR) lastHeard = f.dominant.midi;
     // Rhythm: flush steps whose window has passed before judging this frame.
     let view = session.tick(now);
     syncTarget(view.index);
     if (view.finished) return finish();
+    if (f.dominant && f.dominant.clarity >= CLEAR) lastHeard = f.dominant.midi;
     const r = judge.push(f);
     if (r.verdict === 'wrong') {
       session.onWrong();
@@ -109,10 +111,15 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
     }
     if (r.verdict !== 'correct') return;
     const target = heardTarget;
+    const win = session.stepWindow();
     session.onCorrect(now);
     view = session.tick(now);
-    // Rhythm mode ignores a press outside the window; the judge keeps it until the window opens.
-    if (view.index === currentIndex) return;
+    if (view.index === currentIndex) {
+      // Rhythm mode ignored the press. Just before the window it stays pending (the judge
+      // keeps saying correct until the window opens); earlier it must be struck again.
+      if (!win || rhythmPressAction(now, win.openMs, win.closeMs) === 'retry') syncTarget(currentIndex, true);
+      return;
+    }
     const hint = r.octaveOff ? octaveHint(lastHeard, target) : null;
     if (hint) setStatus(hint, 'ok', HINT_SHOW_MS);
     else setStatus('Doğru!', 'ok', CORRECT_SHOW_MS);

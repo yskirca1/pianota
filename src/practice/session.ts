@@ -64,6 +64,16 @@ export class PracticeSession {
     }
   }
 
+  /**
+   * Rhythm mode: the active step's timing window in the caller's clock (same as nowMs),
+   * given the pauses so far. Null in wait mode, while paused, or when finished.
+   */
+  stepWindow(): { openMs: number; closeMs: number } | null {
+    if (this.mode !== 'rhythm' || this.pausedAt !== null || this.index >= this.steps.length) return null;
+    const at = this.startMs + this.pausedTotal + this.stepClock(this.index);
+    return { openMs: at - WINDOW_BEFORE_MS, closeMs: at + WINDOW_AFTER_MS };
+  }
+
   onWrong(): void {
     if (this.mode === 'wait') this.wrongOnCurrent = true;
   }
