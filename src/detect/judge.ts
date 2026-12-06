@@ -4,6 +4,10 @@ import type { DominantPitch } from './dominant';
 export type FrameAnalysis = {
   timeMs: number;
   rms: number;
+  /** Level of the newest 16 ms (re-attack detection); falls back to `rms` when absent. */
+  recentRms?: number;
+  /** Quietest 16 ms block in the newest ~37 ms (catches a gap between frames); defaults to recentRms. */
+  dipRms?: number;
   presence: NotePresence[];
   dominant: DominantPitch | null;
 };
@@ -25,9 +29,15 @@ type Opts = {
    */
   onsetRiseDb: number;
   /**
-   * Press detection (0 = off): the overall input level must jump this many dB above
-   * its LOUDEST level 100–300 ms earlier before anything counts. One frequency bin
-   * flickers in room noise, but the total level does not double without a key press.
+   * Press detection (0 = off). Nothing counts until a key press was seen after
+   * setTarget. A press is any of:
+   * - the overall level jumps this many dB above its LOUDEST level 100–300 ms earlier
+   *   (a note out of silence);
+   * - the newest 16 ms level rises REATTACK_DB above its minimum SINCE setTarget
+   *   (a key released and struck again, also the same note);
+   * - the clearly heard pitch changes to another pitch class (legato: next key pressed
+   *   before the previous one is released).
+   * Room noise and hum do none of these; acceptance still needs the target itself.
    */
   levelRiseDb: number;
   /**
@@ -45,6 +55,14 @@ const ONSET_GAP = 4;
 const ONSET_SPAN = 12;
 
 /** True when `now` is ≥ rise dB above the max of the older history entries (frame-level onset). */
+/**
+ * Re-attack: newest-16-ms level at least this many dB over its minimum since setTarget.
+ * A quick release and re-press of the same key dips about 7 dB on an org voice.
+ */
+const REATTACK_DB = 6;
+/** A clear pitch older than this no longer counts as the previous pitch for legato. */
+const PITCH_MEMORY_MS = 400;
+
 function isOnset(history: number[], now: number, rise: number): boolean {
   const older = history.slice(0, Math.max(0, history.length - (ONSET_GAP - 1)));
   if (older.length < 3 || !Number.isFinite(now)) return false; // no history yet / nothing heard
@@ -53,7 +71,7 @@ function isOnset(history: number[], now: number, rise: number): boolean {
 
 type TargetState = {
   midi: number;
-  needsReattack: boolean; // true until `absentFrames` silent frames seen
+  needsReattack: boolean; // until a re-attack after setTarget, or `absentFrames` silent frames
   absentRun: number;
   presentRun: number;
   hit: boolean;
@@ -83,7 +101,10 @@ export class NoteJudge {
   private wrongRun = 0;
   private wrongFired = false;
   private rmsHist: number[] = [];
-  private pressed = false; // a press (level onset) was seen for this target
+  private pressed = false; // a press was seen since setTarget
+  private recentMin = Infinity; // newest-21-ms level minimum since setTarget
+  // Kept across setTarget: the pitch is continuous, only changes after setTarget count.
+  private lastClear: { midi: number; t: number } | null = null;
 
   constructor(opts: Partial<Opts> = {}) {
     this.o = {
@@ -120,6 +141,7 @@ export class NoteJudge {
     }));
     this.rmsHist = [];
     this.pressed = false;
+    this.recentMin = Infinity;
     this.firstHitMs = null;
     this.done = false;
     this.doneOctaveOff = false;
@@ -148,9 +170,24 @@ export class NoteJudge {
       this.rmsHist.push(levelDb);
       if (this.rmsHist.length > ONSET_SPAN) this.rmsHist.shift();
     }
+    // Re-attack (same or any note struck again) from the newest-21-ms level.
+    const recentDb = 20 * Math.log10(Math.max(frame.recentRms ?? frame.rms, 1e-9));
+    const dipDb = 20 * Math.log10(Math.max(frame.dipRms ?? frame.recentRms ?? frame.rms, 1e-9));
+    // Only a dip AFTER setTarget counts, so the attack of the note just accepted (the
+    // silence before it is older) can never pass for a second press.
+    this.recentMin = Math.min(this.recentMin, dipDb);
+    const reattack = recentDb >= this.recentMin + REATTACK_DB;
+    if (this.o.levelRiseDb > 0 && reattack) this.pressed = true;
     const pressedOk = this.o.levelRiseDb <= 0 || this.pressed;
     const d = frame.dominant;
     const clear = !!d && d.clarity >= this.o.wrongClarity;
+    // Legato: the clear pitch moved to another pitch class (an octave flicker is not a press).
+    if (clear) {
+      const prev = this.lastClear;
+      if (this.o.levelRiseDb > 0 && prev && frame.timeMs - prev.t <= PITCH_MEMORY_MS && !octaveEquivalent(prev.midi, d!.midi))
+        this.pressed = true;
+      this.lastClear = { midi: d!.midi, t: frame.timeMs };
+    }
     // A held note may dominate the pitch, so with one sounding the spectrum decides.
     const byPitch = this.o.pitchDecides && this.targets.length === 1 && this.sounding.length === 0;
     // Chords / held notes: a clear pitch that belongs to none of the targets or held
@@ -187,7 +224,7 @@ export class NoteJudge {
       }
       if (t.needsReattack) {
         t.absentRun = heard ? 0 : t.absentRun + 1;
-        if (t.absentRun >= this.o.absentFrames) {
+        if (reattack || t.absentRun >= this.o.absentFrames) {
           t.needsReattack = false;
           t.presentRun = 0;
         }
