@@ -12,6 +12,7 @@ import { renderKeyboard, type Mark } from './keyboard';
 import { h, show, orgPanel } from './dom';
 import { octaveHint } from './format';
 import { rhythmPressAction } from '../practice/rhythm';
+import { DeadInputWatch, DEAD_INPUT_TEXT } from '../audio/deadInput';
 
 const VIEW_BEATS = 4;
 const CORRECT_SHOW_MS = 600;
@@ -63,6 +64,7 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
   let stopLoop: (() => void) | null = null;
   let raf = 0;
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
+  const dead = new DeadInputWatch();
 
   function setStatus(text: string, kind: '' | 'ok' | 'error', ms: number): void {
     clearTimeout(statusTimer);
@@ -102,6 +104,13 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
 
   function onFrame(f: FrameAnalysis): void {
     if (phase !== 'running') return;
+    // Dead mic (RMS exactly 0 or context not running) for > 1 s: pause, ask to check it.
+    const running = mic.ctx.state === 'running';
+    if (dead.push(f.timeMs, f.rms, running)) {
+      void mic.ctx.resume();
+      return pause(DEAD_INPUT_TEXT);
+    }
+    if (f.rms === 0 || !running) return;
     const now = f.timeMs;
     // Rhythm: flush steps whose window has passed before judging this frame.
     let view = session.tick(now);
@@ -143,7 +152,8 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
 
   function startRunning(): void {
     phase = 'running';
-    void mic.ctx.resume();
+    dead.reset();
+    void mic.ctx.resume(); // inside the Devam tap on resume (iOS)
     stopLoop = startLoop(mic.analyser, () => heardTarget, onFrame, HOP_MS);
     raf = requestAnimationFrame(draw);
   }
@@ -155,12 +165,12 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
     clearTimeout(statusTimer);
   }
 
-  function pause(): void {
+  function pause(message = 'Durdu. Hazır olunca Devam’a dokun.'): void {
     if (phase !== 'running') return;
     phase = 'paused';
     stopRunning();
     session.pause(performance.now());
-    setStatus('Durdu. Hazır olunca Devam’a dokun.', '', 0);
+    setStatus(message, '', 0);
     resume.hidden = false;
   }
 

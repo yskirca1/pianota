@@ -1,4 +1,4 @@
-import { startMic, type MicHandle } from '../audio/mic';
+import { startMic, micIsDead, type MicHandle } from '../audio/mic';
 import { saveCalibration, loadCalibration, type Calibration } from '../app/calibrationStore';
 import { loadSongs } from '../songs/library';
 import type { Song } from '../songs/types';
@@ -45,6 +45,12 @@ let mic: MicHandle | null = null;
  * handler before any other await, getUserMedia runs inside the user gesture (iOS).
  */
 async function getMic(): Promise<MicHandle> {
+  if (mic && micIsDead(mic)) {
+    // Closed context or ended track (OS took the mic, device unplugged): start afresh
+    // in this same tap. micIsDead is synchronous, so getUserMedia stays in the gesture.
+    mic.stop();
+    mic = null;
+  }
   if (!mic) {
     mic = await startMic();
     // startMic creates the AudioContext only after getUserMedia resolves, i.e.
@@ -121,7 +127,12 @@ function goPractice(root: HTMLElement, m: MicHandle, calib: Calibration, song: S
         result,
         // A first play only counts as a record if it earned at least one star.
         record: improved && (before !== null || result.stars > 0),
-        onReplay: () => goPractice(root, m, calib, song, choice),
+        // Re-check the mic in this tap; if it can't start, the song screen's Başla shows why.
+        onReplay: () =>
+          getMic().then(
+            (fresh) => goPractice(root, fresh, calib, song, choice),
+            () => goSong(root, song, choice),
+          ),
         onList: () => goHome(root),
       });
     },
@@ -183,7 +194,15 @@ function showSummary(
     text,
     h('button', { class: 'primary', text: 'Sonuçları kopyala', onclick: () => void copy() }),
     copyInfo,
-    h('button', { class: 'secondary', text: 'Tekrar test et', onclick: () => startTest(root, mic, calib) }),
+    h('button', {
+      class: 'secondary',
+      text: 'Tekrar test et',
+      onclick: () =>
+        getMic().then(
+          (fresh) => startTest(root, fresh, calib),
+          () => goHome(root), // the home screen's Mikrofon testi shows the error
+        ),
+    }),
     h('button', { class: 'secondary', text: 'Ana ekrana dön', onclick: () => goHome(root) }),
   );
 }

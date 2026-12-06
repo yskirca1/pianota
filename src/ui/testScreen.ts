@@ -8,13 +8,11 @@ import { buildTestSequence, type TestItem } from '../testkit/sequence';
 import type { ItemResult } from '../testkit/metrics';
 import { renderKeyboard, type Mark } from './keyboard';
 import { h, show, orgPanel } from './dom';
-
+import { DeadInputWatch, DEAD_INPUT_TEXT } from '../audio/deadInput';
 
 const ITEM_TIMEOUT_MS = 15000;
 const ADVANCE_MS = 600;
 const WRONG_SHOW_MS = 1500;
-/** Dead input (RMS exactly 0 or AudioContext not running) for this long pauses the test. */
-const DEAD_INPUT_MS = 1000;
 
 export type TestDiagnostics = { avgRms: number; avgLatencyMs: number | null; avgFrameMs: number };
 
@@ -63,7 +61,7 @@ export function runTest(
   let itemStart = 0;
   let falseWrongs = 0;
   let countedIndex = -1; // item whose falseWrongs are being counted
-  let deadSince: number | null = null;
+  const dead = new DeadInputWatch();
   let rmsSum = 0;
   let rmsFrames = 0;
   let heardNotes: number[] = [];
@@ -100,7 +98,7 @@ export function runTest(
       falseWrongs = 0;
       countedIndex = index;
     }
-    deadSince = null;
+    dead.reset();
     onsets.reset();
     heardCounts.clear();
     itemStart = performance.now();
@@ -144,15 +142,13 @@ export function runTest(
 
   function onFrame(f: FrameAnalysis, computeMs: number): void {
     if (phase !== 'running') return;
-    if (f.rms === 0 || mic.ctx.state !== 'running') {
-      deadSince ??= f.timeMs;
-      if (f.timeMs - deadSince > DEAD_INPUT_MS) {
-        void mic.ctx.resume();
-        pause('Mikrofon sesi gelmiyor. Mikrofonu kapatan bir şey olmadığından emin ol, sonra Devam’a dokun.');
-      }
+    const running = mic.ctx.state === 'running';
+    if (dead.push(f.timeMs, f.rms, running)) {
+      void mic.ctx.resume();
+      pause(DEAD_INPUT_TEXT);
       return;
     }
-    deadSince = null;
+    if (f.rms === 0 || !running) return;
     rmsSum += f.rms;
     rmsFrames++;
     if (f.dominant && f.dominant.clarity >= 0.9) {

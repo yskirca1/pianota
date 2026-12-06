@@ -8,7 +8,12 @@ export const MIC_CONSTRAINTS: MediaStreamConstraints = {
 
 const NO_MEDIA_DEVICES = 'MediaDevicesUnavailable';
 
-export type MicHandle = { ctx: AudioContext; analyser: AnalyserNode; stop(): void };
+export type MicHandle = { ctx: AudioContext; analyser: AnalyserNode; stream: MediaStream; stop(): void };
+
+/** A handle that can't be revived (closed context or an ended mic track) must be replaced. */
+export function micIsDead(m: MicHandle): boolean {
+  return m.ctx.state === 'closed' || m.stream.getAudioTracks().some((t) => t.readyState === 'ended');
+}
 
 export async function startMic(): Promise<MicHandle> {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error(NO_MEDIA_DEVICES);
@@ -27,6 +32,7 @@ export async function startMic(): Promise<MicHandle> {
     return {
       ctx,
       analyser,
+      stream,
       stop() {
         stream.getTracks().forEach((t) => t.stop());
         void ctx.close();
