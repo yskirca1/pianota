@@ -1,0 +1,8 @@
+{
+  "id": "star-wars",
+  "title": "Star Wars",
+  "composer": "John Williams",
+  "category": "dizi-film",
+  "bpm": 108,
+  "right": "G4/0.33 G4/0.33 G4/0.34 C5/2 G5/2 F5/0.33 E5/0.33 D5/0.34 C6/2 G5/1 F5/0.33 E5/0.33 D5/0.34 C6/2 G5/1 F5/0.33 E5/0.33 F5/0.34 D5/2"
+}
