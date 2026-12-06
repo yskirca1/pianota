@@ -33,8 +33,9 @@ type Opts = {
   /**
    * Let the pitch detector decide (default off). A single target counts only when the
    * clear pitch heard is the target (or its octave): a wrong key reads as that key,
-   * whatever the spectrum shows at the target. For chords, a clear pitch unrelated to
-   * every target vetoes the spectral match.
+   * whatever the spectrum shows at the target. For chords, and for a single target
+   * while earlier notes are still held (`sounding`, which may dominate the pitch), a
+   * clear pitch unrelated to every target and held note vetoes the spectral match.
    */
   pitchDecides: boolean;
 };
@@ -74,6 +75,7 @@ export class NoteJudge {
   private readonly o: Opts;
   private targets: TargetState[] = [];
   private previous: number[] = [];
+  private sounding: number[] = [];
   private firstHitMs: number | null = null;
   private done = false;
   private doneOctaveOff = false;
@@ -97,8 +99,13 @@ export class NoteJudge {
     };
   }
 
-  setTarget(expected: number[], previous: number[]): void {
+  /**
+   * `sounding`: notes struck earlier that are still held (e.g. a long bass under the
+   * melody). They are expected background: never "wrong", and they don't veto.
+   */
+  setTarget(expected: number[], previous: number[], sounding: number[] = []): void {
     this.previous = [...previous];
+    this.sounding = [...sounding];
     this.targets = expected.map((midi) => ({
       midi,
       // The previous note (or its octave, which reads as an octave match) may
@@ -144,13 +151,17 @@ export class NoteJudge {
     const pressedOk = this.o.levelRiseDb <= 0 || this.pressed;
     const d = frame.dominant;
     const clear = !!d && d.clarity >= this.o.wrongClarity;
-    const byPitch = this.o.pitchDecides && this.targets.length === 1;
-    // Chords: a clear pitch that belongs to none of the targets means another key.
+    // A held note may dominate the pitch, so with one sounding the spectrum decides.
+    const byPitch = this.o.pitchDecides && this.targets.length === 1 && this.sounding.length === 0;
+    // Chords / held notes: a clear pitch that belongs to none of the targets or held
+    // notes means another key.
     const vetoed =
       this.o.pitchDecides &&
       !byPitch &&
       clear &&
-      !this.targets.some((t) => octaveEquivalent(d!.midi, t.midi) || isSubharmonic(d!.midi, t.midi));
+      ![...this.targets.map((t) => t.midi), ...this.sounding].some(
+        (n) => octaveEquivalent(d!.midi, n) || isSubharmonic(d!.midi, n),
+      );
 
     for (const t of this.targets) {
       if (t.hit) continue;
@@ -218,7 +229,7 @@ export class NoteJudge {
     const m = d.midi;
     const r = this.o.heardRange;
     if (r && (m < r.low || m > r.high)) return false;
-    const related = [...this.targets.map((t) => t.midi), ...this.previous];
+    const related = [...this.targets.map((t) => t.midi), ...this.previous, ...this.sounding];
     if (related.some((n) => octaveEquivalent(m, n) || isSubharmonic(m, n))) return false;
     this.wrongFired = true;
     return true;

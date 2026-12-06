@@ -88,8 +88,13 @@ export function runPractice(root: HTMLElement, o: PracticeOptions): void {
       return;
     }
     heardTarget = t.notes.map((n) => n + shift);
-    judge.setTarget(heardTarget, t.previous.map((n) => n + shift));
-    const notes = steps[index].notes;
+    const step = steps[index];
+    judge.setTarget(
+      heardTarget,
+      t.previous.map((n) => n + shift),
+      step.sounding.map((n) => n + shift), // long notes from earlier steps still held
+    );
+    const notes = step.notes;
     if (!Number.isFinite(fixedX0)) x0 = stripStart(keys, notes.map((n) => n.midi), stripW);
     const marks = new Map<number, Mark>(notes.map((n) => [n.midi, n.hand]));
     renderKeyboard(kb, range, marks, x0);

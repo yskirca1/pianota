@@ -291,3 +291,55 @@ describe('pitchDecides: the pitch detector decides single notes', () => {
     expect(v[2]).toBe('correct');
   });
 });
+
+describe('sounding: notes held from earlier steps (long bass under the melody)', () => {
+  const f = (t: number, rms: number, dom: [number, number] | null, present: number[] = [], level = -20) => ({
+    timeMs: t,
+    rms,
+    presence: present.map((midi) => ({ midi, present: true, octaveMatch: false, scoreDb: 30, levelDb: level, octaveLevelDb: -80 })),
+    dominant: dom ? { midi: dom[0], cents: 0, clarity: dom[1] } : null,
+  });
+  const quiet = (j: NoteJudge, target: number[]) => {
+    for (let i = 0; i < 8; i++)
+      j.push({
+        ...f(i * 25, 0.003, null),
+        presence: target.map((midi) => ({ midi, present: false, octaveMatch: false, scoreDb: 0, levelDb: -70, octaveLevelDb: -80 })),
+      });
+  };
+  const make = () => new NoteJudge({ pitchDecides: true, levelRiseDb: 4, onsetRiseDb: 12, presentFrames: 3, wrongFrames: 12 });
+
+  test.each([45, 33, 57])('a clear stable dominant %i (held A2, its octave or sub-harmonic) is never wrong', (dom) => {
+    const j = make();
+    j.setTarget([60], [62], [45]);
+    for (let i = 0; i < 80; i++) expect(j.push(f(i * 25, 0.03, [dom, 0.97])).verdict).not.toBe('wrong');
+  });
+
+  test('without sounding the same held note would be called wrong (control)', () => {
+    const j = make();
+    j.setTarget([60], [62]);
+    const v = Array.from({ length: 20 }, (_, i) => j.push(f(i * 25, 0.03, [45, 0.97])).verdict);
+    expect(v).toContain('wrong');
+  });
+
+  test('a single target with sounding uses the spectral path: counts even if the held bass dominates', () => {
+    const j = make();
+    j.setTarget([60], [], [45]);
+    quiet(j, [60]);
+    const v = [0, 1, 2].map((i) => j.push(f(200 + i * 25, 0.03, [45, 0.97], [60])).verdict);
+    expect(v).toEqual(['waiting', 'waiting', 'correct']);
+  });
+
+  test('with sounding, a clear pitch unrelated to target and held notes still vetoes', () => {
+    const j = make();
+    j.setTarget([60], [], [45]);
+    quiet(j, [60]);
+    for (let i = 0; i < 40; i++) expect(j.push(f(200 + i * 25, 0.03, [67, 0.97], [60])).verdict).not.toBe('correct');
+  });
+
+  test('with sounding, a real wrong key (unrelated clear pitch) is still wrong', () => {
+    const j = make();
+    j.setTarget([60], [], [45]);
+    const v = Array.from({ length: 20 }, (_, i) => j.push(f(i * 25, 0.03, [62, 0.97])).verdict);
+    expect(v).toContain('wrong');
+  });
+});

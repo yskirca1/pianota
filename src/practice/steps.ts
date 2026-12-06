@@ -2,7 +2,12 @@ import type { Hand, Hands, Song } from '../songs/types';
 import { parseHand, handBeats } from '../songs/notation';
 
 export type StepNote = { midi: number; hand: Hand; beats: number };
-export type Step = { beat: number; notes: StepNote[] };
+/**
+ * `sounding`: midis of notes struck at EARLIER steps that are still held at this
+ * step's beat (e.g. a long left-hand bass under a moving melody), excluding midis
+ * struck again in this step. The judge treats them as expected background.
+ */
+export type Step = { beat: number; notes: StepNote[]; sounding: number[] };
 
 const EPS = 1e-6;
 
@@ -24,10 +29,19 @@ export function buildSteps(song: Song, hands: Hands): Step[] {
     if (last && Math.abs(last.beat - ev.beat) < EPS) {
       if (!last.notes.some((n) => n.midi === ev.note.midi)) last.notes.push(ev.note);
     } else {
-      steps.push({ beat: ev.beat, notes: [ev.note] });
+      steps.push({ beat: ev.beat, notes: [ev.note], sounding: [] });
     }
   }
-  for (const s of steps) s.notes.sort((a, b) => a.midi - b.midi);
+  for (const s of steps) {
+    s.notes.sort((a, b) => a.midi - b.midi);
+    const own = new Set(s.notes.map((n) => n.midi));
+    const held = new Set<number>();
+    for (const ev of events) {
+      if (ev.beat >= s.beat - EPS) break; // events are sorted by beat
+      if (ev.beat + ev.note.beats > s.beat + EPS && !own.has(ev.note.midi)) held.add(ev.note.midi);
+    }
+    s.sounding = [...held].sort((a, b) => a - b);
+  }
   return steps;
 }
 
