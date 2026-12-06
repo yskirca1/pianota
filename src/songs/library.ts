@@ -1,14 +1,8 @@
 import type { Category, Hands, Song } from './types';
-import { parseHand } from './notation';
+import { handBeats, parseHand } from './notation';
 
 const MIN_MIDI = 36;
 const MAX_MIDI = 84;
-
-function totalBeats(text: string): number {
-  const ev = parseHand(text);
-  const last = ev[ev.length - 1];
-  return last ? last.beat + last.beats : 0;
-}
 
 /** Boş dizi = geçerli. Dosya adı kontrolü loadSongs'ta yapılır. */
 export function validateSong(s: Song): string[] {
@@ -28,12 +22,12 @@ export function validateSong(s: Song): string[] {
           break;
         }
       }
-      lengths[name] = totalBeats(text);
+      lengths[name] = handBeats(text);
     } catch (err) {
       errors.push(`${label} çözülemedi: ${(err as Error).message}`);
     }
   }
-  if (s.left !== undefined && lengths.right !== undefined && lengths.left !== undefined && lengths.right !== lengths.left) {
+  if (s.left !== undefined && lengths.right !== undefined && lengths.left !== undefined && Math.abs(lengths.right - lengths.left) >= 1e-6) {
     errors.push(`Toplam vuruş eşit değil: sağ el ${lengths.right}, sol el ${lengths.left}`);
   }
   return errors;

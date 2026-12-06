@@ -12,6 +12,9 @@ describe('library', () => {
     expect(
       validateSong({ id: 'x', title: 'x', category: 'klasik', bpm: 100, right: 'C4/4', left: 'C3/2' })[0],
     ).toMatch(/vuruş/);
+    expect(
+      validateSong({ id: 'x', title: 'x', category: 'klasik', bpm: 100, right: 'C4/4', left: 'C3/2 r/2' }),
+    ).toEqual([]);
     expect(validateSong({ ...songs[0], id: 'Bad Id' }).length).toBeGreaterThan(0);
     expect(validateSong({ ...songs[0], bpm: 300 }).length).toBeGreaterThan(0);
     expect(validateSong({ ...songs[0], right: 'zz' }).length).toBeGreaterThan(0);

@@ -9,7 +9,7 @@ export function noteToMidi(name: string): number {
   return 12 * (Number(m[3]) + 1) + SEMITONES[m[1]] + acc;
 }
 
-export function parseHand(text: string): NoteEvent[] {
+function scan(text: string): { events: NoteEvent[]; total: number } {
   const tokens = text.split(/\s+/).filter((t) => t.length > 0);
   const events: NoteEvent[] = [];
   let beat = 0;
@@ -34,5 +34,14 @@ export function parseHand(text: string): NoteEvent[] {
     }
     beat += beats;
   });
-  return events;
+  return { events, total: beat };
+}
+
+export function parseHand(text: string): NoteEvent[] {
+  return scan(text).events;
+}
+
+/** Tüm belirteçlerin toplam süresi (sonda dinlenmeler dahil). */
+export function handBeats(text: string): number {
+  return scan(text).total;
 }

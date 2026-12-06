@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { noteToMidi, parseHand } from '../src/songs/notation';
+import { noteToMidi, parseHand, handBeats } from '../src/songs/notation';
 
 describe('noteToMidi', () => {
   it('çevirir', () => {
@@ -28,5 +28,13 @@ describe('parseHand', () => {
   it('geçersiz belirteçte sıra numarası verir', () => {
     expect(() => parseHand('C4/1 X/1')).toThrow(/2/);
     expect(() => parseHand('C4/0')).toThrow();
+  });
+});
+
+describe('handBeats', () => {
+  it('dinlenmeler dahil toplar', () => {
+    expect(handBeats('C4/1 r/2')).toBe(3);
+    expect(handBeats('')).toBe(0);
+    expect(() => handBeats('zz')).toThrow();
   });
 });
