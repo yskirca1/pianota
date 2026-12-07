@@ -136,6 +136,7 @@ button.song:active { background: #efeee6; transform: none; }
 .song-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .stars { color: var(--lit); font-size: 18px; letter-spacing: 2px; }
 .stars.none { color: #c9c8bf; }
+.badge.warn { border-color: #8a8f98; color: #5b6068; }
 .badge { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1.5px solid #e07a1f; color: #a8540c; font-weight: 700; }
 .empty { padding: 20px 16px; color: var(--muted); }
 .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 4px; }

@@ -106,6 +106,9 @@ export function showSong(root: HTMLElement, song: Song, o: SongOptions): void {
           h('p', { class: 'small', text: songNumber(loadSongs(), song) }),
         ]),
         ...(song.composer ? [h('p', { class: 'small', text: song.composer })] : []),
+        ...(song.unverified
+          ? [h('p', { class: 'small', text: 'Ezberden yazıldı, kontrol edilmedi: önce Dinle.' })]
+          : []),
         best,
       ],
       [

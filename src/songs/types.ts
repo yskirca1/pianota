@@ -28,6 +28,8 @@ export type Song = {
   right: string;
   left?: string;
   /** The whole piece, when it is here too; `right`/`left` then hold the best-known part. */
+  /** Written from memory, not checked against a source: may have wrong notes. */
+  unverified?: boolean;
   full?: { right: string; left?: string; bpm?: number };
 };
 
