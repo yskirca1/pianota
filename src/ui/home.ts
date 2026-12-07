@@ -81,6 +81,7 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
           ]),
           h('span', { class: 'song-meta' }, [
             stars(o.progress.bestStars(s.id)),
+            s.full ? h('span', { class: 'badge', text: 'Tüm parça' }) : null,
             s.left !== undefined ? h('span', { class: 'badge', text: 'İki el' }) : null,
           ]),
         ]),

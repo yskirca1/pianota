@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { loadSongs, validateSong, hasHands, filterSongs, searchKey } from '../src/songs/library';
+import { loadSongs, validateSong, hasHands, filterSongs, searchKey, songVersion } from '../src/songs/library';
 
 describe('library', () => {
   const songs = loadSongs();
@@ -43,5 +43,17 @@ describe('library', () => {
     expect(ids('zzzz')).toEqual([]);
     expect(searchKey('  Für  Élise! ')).toBe('fur elise');
     expect(searchKey('İSTİKLAL ılık')).toBe('istiklal ilik');
+  });
+  it('tüm parça: ayrı kimlik, kendi temposu, kendi doğrulaması', () => {
+    const base = { id: 'x', title: 'X', category: 'klasik' as const, bpm: 100, right: 'C4/1', left: 'C3/1' };
+    const withFull = { ...base, full: { right: 'C4/1 D4/1', bpm: 80 } };
+    expect(songVersion(withFull, 'short')).toBe(withFull);
+    expect(songVersion(base, 'full')).toBe(base); // no full piece: the short one
+    const f = songVersion(withFull, 'full');
+    expect(f).toMatchObject({ id: 'x--tam', bpm: 80, right: 'C4/1 D4/1', left: undefined });
+    expect(hasHands(f, 'left')).toBe(false);
+    expect(validateSong(withFull)).toEqual([]);
+    expect(validateSong({ ...base, full: { right: 'C9/1' } }).join()).toContain('Tam parça');
+    for (const s of songs) expect(validateSong(s)).toEqual([]);
   });
 });

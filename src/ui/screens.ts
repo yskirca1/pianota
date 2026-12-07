@@ -1,6 +1,6 @@
 import { startMic, micIsDead, type MicHandle } from '../audio/mic';
 import { saveCalibration, loadCalibration, type Calibration } from '../app/calibrationStore';
-import { loadSongs } from '../songs/library';
+import { loadSongs, songVersion } from '../songs/library';
 import type { Song } from '../songs/types';
 import { ProgressStore } from '../practice/progress';
 import { summarize, summaryText, type ItemResult } from '../testkit/metrics';
@@ -131,7 +131,8 @@ function goSong(root: HTMLElement, song: Song, initial?: SongChoice): void {
   });
 }
 
-function goPractice(root: HTMLElement, m: MicHandle, calib: Calibration, song: Song, choice: SongChoice): void {
+function goPractice(root: HTMLElement, m: MicHandle, calib: Calibration, listed: Song, choice: SongChoice): void {
+  const song = songVersion(listed, choice.length);
   runPractice(root, {
     song,
     hands: choice.hands,
@@ -150,8 +151,8 @@ function goPractice(root: HTMLElement, m: MicHandle, calib: Calibration, song: S
         // Re-check the mic in this tap; if it can't start, the song screen's Başla shows why.
         onReplay: () =>
           getMic().then(
-            (fresh) => goPractice(root, fresh, calib, song, choice),
-            () => goSong(root, song, choice),
+            (fresh) => goPractice(root, fresh, calib, listed, choice),
+            () => goSong(root, listed, choice),
           ),
         onList: () => goHome(root),
       });

@@ -1,4 +1,4 @@
-import type { Category, Hands, Song } from './types';
+import type { Category, Hands, Length, Song } from './types';
 import { handBeats, parseHand } from './notation';
 
 const MIN_MIDI = 36;
@@ -30,7 +30,19 @@ export function validateSong(s: Song): string[] {
   if (s.left !== undefined && lengths.right !== undefined && lengths.left !== undefined && Math.abs(lengths.right - lengths.left) >= 1e-6) {
     errors.push(`Toplam vuruş eşit değil: sağ el ${lengths.right}, sol el ${lengths.left}`);
   }
+  if (s.full) {
+    for (const e of validateSong({ ...songVersion(s, 'full'), full: undefined })) errors.push(`Tam parça: ${e}`);
+  }
   return errors;
+}
+
+/**
+ * The song as it is played at that length. The full piece gets its own id so its
+ * best result is kept apart from the short part's.
+ */
+export function songVersion(s: Song, length: Length): Song {
+  if (length === 'short' || !s.full) return s;
+  return { ...s, id: `${s.id}--tam`, bpm: s.full.bpm ?? s.bpm, right: s.full.right, left: s.full.left, full: undefined };
 }
 
 export function loadSongs(): Song[] {

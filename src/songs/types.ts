@@ -27,7 +27,12 @@ export type Song = {
   bpm: number;
   right: string;
   left?: string;
+  /** The whole piece, when it is here too; `right`/`left` then hold the best-known part. */
+  full?: { right: string; left?: string; bpm?: number };
 };
+
+/** Short = the best-known part (the default); full = the whole piece. */
+export type Length = 'short' | 'full';
 
 /** Dinlenme olay üretmez ama zamanı ilerletir. */
 export type NoteEvent = { beat: number; beats: number; midi: number };
