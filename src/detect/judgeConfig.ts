@@ -22,5 +22,9 @@ export function createJudge(range: KeyboardRange): NoteJudge {
     levelRiseDb: 4,
     // Single notes: the pitch detector decides (a wrong key reads as that key).
     pitchDecides: true,
+    // A real note under the previous one's ringing tail often reads 0.8–0.9 clear, or
+    // as a low "missing fundamental" of the two; then the spectrum decides.
+    matchClarity: 0.8,
+    spectralFallback: true,
   });
 }

@@ -50,6 +50,19 @@ type Opts = {
    * clear pitch unrelated to every target and held note vetoes the spectral match.
    */
   pitchDecides: boolean;
+  /**
+   * With `pitchDecides`: the clarity a pitch matching the target needs (default
+   * `wrongClarity`). A real note under a ringing neighbour often reads 0.8–0.9.
+   */
+  matchClarity: number;
+  /**
+   * With `pitchDecides` (default off): when the pitch detector gives no usable answer
+   * (unclear, silent, or a "missing fundamental" artifact of two notes ringing
+   * together), the spectrum decides: the target's own fundamental must be present and
+   * have risen `onsetRiseDb` within the last 250 ms. A clear pitch of another key still
+   * says no. That own rise also counts as the press (a soft key under a louder tail).
+   */
+  spectralFallback: boolean;
 };
 
 /** Onset compares the current level with frames ONSET_GAP..ONSET_SPAN back. */
@@ -66,6 +79,10 @@ const ATTACK_LOOKBACK = 3;
 // One strike is one attack: it is counted on the frame the rise begins (edge), so a
 // rise spread over several frames never counts twice. Noise flickers may make attacks
 // in silence, but nothing is accepted without the target pitch itself.
+/** Per-note onset window: the target's own level must rise within this many frames (250 ms). */
+const OWN_ONSET_FRAMES = 10;
+/** Below this overall level the spectral fallback stays off (matches the pitch detector's silence gate). */
+const SOUNDING_RMS = 0.002;
 /** A clear pitch older than this no longer counts as the previous pitch for legato. */
 const PITCH_MEMORY_MS = 400;
 
@@ -85,6 +102,8 @@ type TargetState = {
   startMs: number; // when the current run of being heard began (the note's start)
   minOwn: number; // quietest own level since setTarget
   minOct: number; // quietest octave-partner level since setTarget
+  graceUsed: boolean;
+  ownHist: number[]; // own level over the last OWN_ONSET_FRAMES frames
 };
 
 const octaveEquivalent = (a: number, b: number) => (((a - b) % 12) + 12) % 12 === 0;
@@ -129,7 +148,9 @@ export class NoteJudge {
       onsetRiseDb: 0,
       levelRiseDb: 0,
       pitchDecides: false,
+      spectralFallback: false,
       ...opts,
+      matchClarity: opts.matchClarity ?? opts.wrongClarity ?? 0.9,
     };
   }
 
@@ -152,6 +173,8 @@ export class NoteJudge {
       startMs: Infinity,
       minOwn: Infinity,
       minOct: Infinity,
+      ownHist: [],
+      graceUsed: false,
     }));
     this.rmsHist = [];
     this.pressed = false;
@@ -226,17 +249,35 @@ export class NoteJudge {
       const p = frame.presence.find((x) => x.midi === t.midi);
       let heard: boolean;
       let viaOctave: boolean;
+      const own = p ? p.levelDb : -Infinity;
+      const oct = p ? p.octaveLevelDb : -Infinity;
       if (byPitch) {
-        heard = pressedOk && clear && octaveEquivalent(d!.midi, t.midi);
-        viaOctave = heard && d!.midi !== t.midi;
+        const match = !!d && d.clarity >= this.o.matchClarity && octaveEquivalent(d.midi, t.midi);
+        // Two notes ringing together (the previous one's tail under the new one) can
+        // read as a clear, very low "missing fundamental" pitch: not a key.
+        const artifact = !!d && [t.midi, ...this.previous].some((n) => isSubharmonic(d.midi, n));
+        // The target's own fundamental rising out of its quiet level is a press of that
+        // key too (per-note onset): a soft note under a louder ringing tail barely moves
+        // the overall level. Recent rise only: a slow drift in fading tails is not a press.
+        const ownRose =
+          this.o.spectralFallback && !!p && p.present && t.ownHist.length > 0 && own >= Math.min(...t.ownHist) + rise;
+        if (Number.isFinite(own)) t.ownHist.push(own);
+        if (t.ownHist.length > OWN_ONSET_FRAMES) t.ownHist.shift();
+        if (match) {
+          heard = pressedOk || ownRose;
+          viaOctave = heard && d!.midi !== t.midi;
+        } else {
+          // Something must be sounding: in near silence a fading neighbour's leakage
+          // can look like the target.
+          heard = ownRose && Math.min(frame.rms, frame.recentRms ?? frame.rms) >= SOUNDING_RMS && (!clear || artifact);
+          viaOctave = false;
+        }
       } else {
         heard = !!p && (p.present || p.octaveMatch) && pressedOk && !vetoed;
         viaOctave = heard && !p!.present;
+        if (heard && rise > 0) heard = p!.present ? own >= t.minOwn + rise : oct >= t.minOct + rise;
       }
-      if (rise > 0 && !byPitch) {
-        const own = p ? p.levelDb : -Infinity;
-        const oct = p ? p.octaveLevelDb : -Infinity;
-        if (heard) heard = p!.present ? own >= t.minOwn + rise : oct >= t.minOct + rise;
+      if (rise > 0) {
         if (t.presentRun === 0) {
           // Quiet level before the press; -Infinity (not detected at all) counts as the floor.
           t.minOwn = Math.min(t.minOwn, Number.isFinite(own) ? own : t.minOwn);
@@ -251,7 +292,16 @@ export class NoteJudge {
         }
         continue;
       }
-      t.presentRun = heard ? t.presentRun + 1 : 0;
+      // One unheard frame inside a run is forgiven (a flicker of the pitch detector).
+      if (heard) {
+        t.presentRun++;
+        t.graceUsed = false;
+      } else if (t.presentRun > 0 && !t.graceUsed) {
+        t.graceUsed = true;
+      } else {
+        t.presentRun = 0;
+        t.graceUsed = false;
+      }
       if (t.presentRun === 1) t.startMs = frame.timeMs;
       if (t.presentRun >= this.o.presentFrames) {
         t.hit = true;
