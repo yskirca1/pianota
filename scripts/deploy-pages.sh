@@ -8,6 +8,9 @@ cd "$(dirname "$0")/.."
 
 BASE_PATH=/pianota/ npm run build
 touch dist/.nojekyll   # serve files as-is (no Jekyll processing)
+# Vercel watches every branch of this repo; gh-pages holds only built files, so a
+# Vercel build of it fails ("vite build" exited with 127). Turn it off for this branch.
+echo '{ "git": { "deploymentEnabled": false } }' > dist/vercel.json
 
 rev=$(git rev-parse --short HEAD)
 tmp=$(mktemp -d)
