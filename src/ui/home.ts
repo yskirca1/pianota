@@ -30,7 +30,7 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
   const error = h('p', { class: 'error' });
   const search = h('input', { class: 'search' });
   search.type = 'search';
-  search.placeholder = 'Şarkı ara: Moonlight, Naruto, Mario…';
+  search.placeholder = 'Şarkı veya besteci ara';
   search.enterKeyHint = 'search';
   search.autocomplete = 'off';
   search.setAttribute('aria-label', 'Şarkı ara');
@@ -82,7 +82,7 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
           h('span', { class: 'song-meta' }, [
             stars(o.progress.bestStars(s.id)),
             s.unverified ? h('span', { class: 'badge warn', text: 'Kontrol edilmedi' }) : null,
-            s.full ? h('span', { class: 'badge', text: 'Tüm parça' }) : null,
+            s.full ? h('span', { class: 'badge full', text: 'Tüm parça' }) : null,
             s.left !== undefined ? h('span', { class: 'badge', text: 'İki el' }) : null,
           ]),
         ]),
@@ -112,7 +112,7 @@ export function showHome(root: HTMLElement, o: HomeOptions): void {
     orgPanel(
       [
         h('div', { class: 'bank-head' }, [
-          h('p', { class: 'line', text: 'Pianota' }),
+          h('p', { class: 'line brand', text: 'Pianota' }),
           h('p', { class: 'small', text: `${count} şarkı` }),
         ]),
         h('p', { class: 'small', text: 'Bir şarkı seç, ekrandaki tuşlara bakarak çal.' }),

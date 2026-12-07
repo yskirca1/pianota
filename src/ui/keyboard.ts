@@ -5,20 +5,20 @@ import { noteNameTr } from '../core/notes';
 export type Mark = 'target' | 'correct' | 'wrong' | 'right' | 'left';
 
 const COLORS: Record<Mark, string> = {
-  target: '#f2a900', correct: '#2a9a55', wrong: '#d43a3a', right: '#2f6fd6', left: '#e07a1f',
+  target: '#F59E0B', correct: '#2a9a55', wrong: '#d43a3a', right: '#2f6fd6', left: '#e07a1f',
 };
 
 function svgKeys(keys: KeyRect[], x0: number, width: number, marks: Map<number, Mark>, labels: boolean): string {
   const h = 100;
   const fill = (k: KeyRect): string => {
     const m = marks.get(k.midi);
-    return m ? COLORS[m] : k.black ? '#16171a' : '#fbfaf5';
+    return m ? COLORS[m] : k.black ? '#0F172A' : '#ffffff';
   };
   const rect = (k: KeyRect): string =>
-    `<rect x="${k.x - x0}" y="0" width="${k.w}" height="${k.black ? h * 0.6 : h}" fill="${fill(k)}" stroke="#2c2f34" stroke-width="0.05"/>`;
+    `<rect x="${k.x - x0}" y="0" width="${k.w}" height="${k.black ? h * 0.6 : h}" fill="${fill(k)}" stroke="#0F172A" stroke-width="0.05"/>`;
   const htmlLabel = (k: KeyRect): string =>
     `<span style="position:absolute;bottom:4px;left:${((k.x - x0) / width) * 100}%;width:${(1 / width) * 100}%;` +
-    `text-align:center;font:700 12px \'Atkinson Hyperlegible Next\',sans-serif;color:#2c2f34;pointer-events:none">${noteNameTr(k.midi)}</span>`;
+    `text-align:center;font:700 12px Poppins,sans-serif;color:#0F172A;pointer-events:none">${noteNameTr(k.midi)}</span>`;
   const visible = keys.filter((k) => k.x + k.w > x0 && k.x < x0 + width);
   const whites = visible.filter((k) => !k.black);
   const blacks = visible.filter((k) => k.black);
