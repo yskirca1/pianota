@@ -31,6 +31,8 @@ export type Song = {
   /** Written from memory, not checked against a source: may have wrong notes. */
   unverified?: boolean;
   full?: { right: string; left?: string; bpm?: number };
+  /** `right`/`left` already hold the whole song (a short children's song): no separate full piece. */
+  complete?: boolean;
 };
 
 /** Short = the best-known part (the default); full = the whole piece. */
